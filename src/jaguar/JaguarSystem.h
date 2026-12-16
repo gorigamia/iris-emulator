@@ -2,7 +2,7 @@
 
 #include "IEmulatorCore.h"
 
-#include "JaguarPatchDB.h"
+#include "JaguarHackDB.h"
 #include "tom_utils.h"
 
 #include <QImage>
@@ -64,7 +64,7 @@ private:
     bool m_audioEnabled = true;
     int  m_audioVolume  = 80;
 
-    const JagGamePatch* m_activePatch = nullptr;
+    const JaguarGameHack* m_activePatch = nullptr;
 
     bool     m_doomInStall  = false;
     uint32_t m_doomTicStall = 0;

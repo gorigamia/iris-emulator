@@ -7,6 +7,8 @@ out/
 # ROMs — never commit (copyright)
 ROMS/
 *.bin
+*.j64
+*.jag
 *.a26
 *.rom
 *.lnx

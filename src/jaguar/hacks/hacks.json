@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "description": "Per-game emulation hacks and compatibility profiles for all consoles (Jaguar, Lynx, Atari 2600).",
+  "notes": "Add new games here instead of modifying C++ code. CRC32 values are printed in the debug log when a ROM is loaded. Use the 'console' field to specify which system the game belongs to.",
+
+  "games": [
+    {
+      "console": "jaguar",
+      "crc32": "0x54A4D5EC",
+      "name": "Doom (USA)",
+      "aliases": ["DOOM", "Doom"],
+      "patches": [
+        { "addr": "0x9CAA", "action": "Doom_MenuStall" }
+      ],
+      "compat": {
+        "op_stop_on_gpu_object": true,
+        "dsp_cycle_mult": 2,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x86B1B0A2",
+      "name": "Wolfenstein 3D (USA)",
+      "aliases": ["WOLF3D", "Wolfenstein"],
+      "patches": [],
+      "compat": {
+        "op_stop_on_gpu_object": true,
+        "dsp_cycle_mult": 2,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x7AE20B9A",
+      "name": "Checkered Flag (USA)",
+      "aliases": ["CHECKERED FLAG", "Checkered Flag"],
+      "patches": [
+        { "addr": "0x802852", "action": "CF_UploadDrawCode" },
+        { "addr": "0xD77B8",  "action": "CF_DrawSky"        },
+        { "addr": "0xD675E",  "action": "CF_BufferFlip"      },
+        { "addr": "0xD615C",  "action": "CF_GameBegin"       },
+        { "addr": "0xD64E0",  "action": "CF_GameEnd"         }
+      ],
+      "compat": {
+        "op_stop_on_gpu_object": true,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x3B2A3DEF",
+      "name": "Club Drive (USA)",
+      "aliases": ["CLUB DRIVE", "Club Drive"],
+      "patches": [],
+      "compat": {
+        "op_stop_on_gpu_object": true,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x6E9A0F3C",
+      "name": "Cybermorph (USA)",
+      "aliases": ["CYBERMORPH", "Cybermorph"],
+      "patches": [
+        { "addr": "0x8095E2", "action": "CM_UploadGPU"       },
+        { "addr": "0x80961A", "action": "CM_UploadGPUFinish" },
+        { "addr": "0x809118", "action": "CM_BgBlit"          },
+        { "addr": "0x80274A", "action": "CM_EndFrame"        }
+      ],
+      "compat": {
+        "op_stop_on_gpu_object": false,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0xA1B2C3D4",
+      "name": "Iron Soldier (USA)",
+      "aliases": ["IRON SOLDIER", "Iron Soldier"],
+      "patches": [],
+      "compat": {
+        "op_stop_on_gpu_object": false,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": true,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x5F6E7D8C",
+      "name": "Alien vs Predator (USA)",
+      "aliases": ["AVP", "AvP", "Alien vs Predator"],
+      "patches": [
+        { "addr": "0x9022", "action": "AvP_SetVidParams" }
+      ],
+      "compat": {
+        "op_stop_on_gpu_object": false,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": false,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0xFDF37F47",
+      "name": "Rayman (USA)",
+      "aliases": ["RAYMAN", "Rayman"],
+      "patches": [],
+      "compat": {
+        "op_stop_on_gpu_object": false,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": false,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    },
+    {
+      "console": "jaguar",
+      "crc32": "0x84B3C2A1",
+      "name": "Tempest 2000 (USA)",
+      "aliases": ["TEMPEST 2000", "Tempest 2000", "T2K"],
+      "patches": [],
+      "compat": {
+        "op_stop_on_gpu_object": false,
+        "dsp_cycle_mult": 1,
+        "use_original_blitter": false,
+        "gpu_cycle_mult": 2,
+        "force_ntsc": false
+      }
+    }
+  ]
+}

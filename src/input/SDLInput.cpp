@@ -1,6 +1,6 @@
 #include "SDLInput.h"
+#include "AppSettings.h"
 #include <QDebug>
-#include <QtCore/Qt>
 
 // Map Qt::Key to SDL_Scancode for keyboard input (SDL can't see keys without its own window)
 SDL_Scancode SDLInput::qtKeyToSdlScancode(int qtKey)
@@ -63,6 +63,8 @@ SDL_Scancode SDLInput::qtKeyToSdlScancode(int qtKey)
     case Qt::Key_Left:  return SDL_SCANCODE_LEFT;
     case Qt::Key_Right: return SDL_SCANCODE_RIGHT;
     // Common keys
+    case Qt::Key_Minus: return SDL_SCANCODE_MINUS;
+    case Qt::Key_Equal: return SDL_SCANCODE_EQUALS;
     case Qt::Key_Space:     return SDL_SCANCODE_SPACE;
     case Qt::Key_Return:    return SDL_SCANCODE_RETURN;
     case Qt::Key_Enter:     return SDL_SCANCODE_KP_ENTER;
@@ -150,13 +152,15 @@ InputBinding InputBinding::fromSettingsString(const QString& s)
 
 SDLInput::SDLInput()
 {
-    if (SDL_Init(SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK | SDL_INIT_AUDIO | SDL_INIT_EVENTS) == 0) {
+    SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS) == 0) {
         m_initialized = true;
         openController();
     } else {
         qWarning() << "SDL_Init failed:" << SDL_GetError();
     }
     loadBindings();
+    for(int i=0;i<int(InputAction::Count);++i) padBindings[i]=defaultPad(InputAction(i));
 }
 
 SDLInput::~SDLInput()
@@ -164,7 +168,7 @@ SDLInput::~SDLInput()
     closeController();
     if (m_initialized) {
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK | SDL_INIT_AUDIO | SDL_INIT_EVENTS);
-        SDL_Quit();
+
     }
 }
 
@@ -271,8 +275,50 @@ const char* SDLInput::actionName(InputAction action)
     case InputAction::LynxLeftShoulder:  return "Lynx L Shoulder";
     case InputAction::LynxRightShoulder: return "Lynx R Shoulder";
     case InputAction::LynxStart:         return "Lynx Start";
+    case InputAction::JagUp: return "Jaguar Up";
+    case InputAction::JagDown: return "Jaguar Down";
+    case InputAction::JagLeft: return "Jaguar Left";
+    case InputAction::JagRight: return "Jaguar Right";
+    case InputAction::JagA: return "Jaguar A";
+    case InputAction::JagB: return "Jaguar B";
+    case InputAction::JagC: return "Jaguar C";
+    case InputAction::JagOption: return "Jaguar Option";
+    case InputAction::JagPause: return "Jaguar Pause";
+    case InputAction::Jag1: return "Jaguar 1";
+    case InputAction::Jag2: return "Jaguar 2";
+    case InputAction::Jag3: return "Jaguar 3";
+    case InputAction::Jag4: return "Jaguar 4";
+    case InputAction::Jag5: return "Jaguar 5";
+    case InputAction::Jag6: return "Jaguar 6";
+    case InputAction::Jag7: return "Jaguar 7";
+    case InputAction::Jag8: return "Jaguar 8";
+    case InputAction::Jag9: return "Jaguar 9";
+    case InputAction::JagStar: return "Jaguar Star";
+    case InputAction::Jag0: return "Jaguar 0";
+    case InputAction::JagHash: return "Jaguar Hash";
     default: return "Unknown";
     }
+}
+
+InputBinding SDLInput::defaultPad(InputAction a)
+{
+    using A=InputAction;
+    int code;
+    switch(a){
+    case A::Up:case A::JagUp:case A::LynxUp:code=SDL_CONTROLLER_BUTTON_DPAD_UP;break;
+    case A::Down:case A::JagDown:case A::LynxDown:code=SDL_CONTROLLER_BUTTON_DPAD_DOWN;break;
+    case A::Left:case A::JagLeft:case A::LynxLeft:code=SDL_CONTROLLER_BUTTON_DPAD_LEFT;break;
+    case A::Right:case A::JagRight:case A::LynxRight:code=SDL_CONTROLLER_BUTTON_DPAD_RIGHT;break;
+    case A::Fire:case A::JagA:case A::LynxA:code=SDL_CONTROLLER_BUTTON_A;break;
+    case A::JagB:case A::LynxB:code=SDL_CONTROLLER_BUTTON_B;break;
+    case A::JagC:code=SDL_CONTROLLER_BUTTON_X;break;
+    case A::JagOption:case A::LynxLeftShoulder:code=SDL_CONTROLLER_BUTTON_LEFTSHOULDER;break;
+    case A::LynxRightShoulder:code=SDL_CONTROLLER_BUTTON_RIGHTSHOULDER;break;
+    case A::JagPause:case A::LynxStart:case A::Reset:code=SDL_CONTROLLER_BUTTON_START;break;
+    case A::Select:code=SDL_CONTROLLER_BUTTON_BACK;break;
+    default:return {};
+    }
+    return {InputBinding::Type::GamepadButton,code,0};
 }
 
 InputBinding SDLInput::defaultBinding(InputAction action)
@@ -305,6 +351,27 @@ InputBinding SDLInput::defaultBinding(InputAction action)
     case InputAction::LynxLeftShoulder:   b.code = SDL_SCANCODE_A;      break;
     case InputAction::LynxRightShoulder:  b.code = SDL_SCANCODE_S;      break;
     case InputAction::LynxStart:          b.code = SDL_SCANCODE_RETURN; break;
+    case InputAction::JagUp: b.code = SDL_SCANCODE_UP; break;
+    case InputAction::JagDown: b.code = SDL_SCANCODE_DOWN; break;
+    case InputAction::JagLeft: b.code = SDL_SCANCODE_LEFT; break;
+    case InputAction::JagRight: b.code = SDL_SCANCODE_RIGHT; break;
+    case InputAction::JagA: b.code = SDL_SCANCODE_Z; break;
+    case InputAction::JagB: b.code = SDL_SCANCODE_X; break;
+    case InputAction::JagC: b.code = SDL_SCANCODE_C; break;
+    case InputAction::JagOption: b.code = SDL_SCANCODE_BACKSPACE; break;
+    case InputAction::JagPause: b.code = SDL_SCANCODE_RETURN; break;
+    case InputAction::Jag1: b.code = SDL_SCANCODE_1; break;
+    case InputAction::Jag2: b.code = SDL_SCANCODE_2; break;
+    case InputAction::Jag3: b.code = SDL_SCANCODE_3; break;
+    case InputAction::Jag4: b.code = SDL_SCANCODE_4; break;
+    case InputAction::Jag5: b.code = SDL_SCANCODE_5; break;
+    case InputAction::Jag6: b.code = SDL_SCANCODE_6; break;
+    case InputAction::Jag7: b.code = SDL_SCANCODE_7; break;
+    case InputAction::Jag8: b.code = SDL_SCANCODE_8; break;
+    case InputAction::Jag9: b.code = SDL_SCANCODE_9; break;
+    case InputAction::JagStar: b.code = SDL_SCANCODE_MINUS; break;
+    case InputAction::Jag0: b.code = SDL_SCANCODE_0; break;
+    case InputAction::JagHash: b.code = SDL_SCANCODE_EQUALS; break;
     default: b.type = InputBinding::Type::None; break;
     }
     return b;
@@ -319,27 +386,23 @@ void SDLInput::resetToDefaults()
 void SDLInput::loadBindings()
 {
     resetToDefaults();
-    QSettings settings;
-    settings.beginGroup("Input");
+    auto& settings = AppSettings::instance();
     for (int i = 0; i < static_cast<int>(InputAction::Count); i++) {
         auto action = static_cast<InputAction>(i);
-        QString key = QString("Binding_%1").arg(actionName(action));
-        if (settings.contains(key))
-            m_bindings[i] = InputBinding::fromSettingsString(settings.value(key).toString());
+        std::string key = std::string("Input/Binding_") + actionName(action);
+        if (auto value = settings.getString(key); !value.empty())
+            m_bindings[i] = InputBinding::fromSettingsString(QString::fromStdString(value));
     }
-    settings.endGroup();
 }
 
 void SDLInput::saveBindings()
 {
-    QSettings settings;
-    settings.beginGroup("Input");
+    auto& settings = AppSettings::instance();
     for (int i = 0; i < static_cast<int>(InputAction::Count); i++) {
         auto action = static_cast<InputAction>(i);
-        QString key = QString("Binding_%1").arg(actionName(action));
-        settings.setValue(key, m_bindings[i].toSettingsString());
+        std::string key = std::string("Input/Binding_") + actionName(action);
+        settings.setString(key, m_bindings[i].toSettingsString().toStdString());
     }
-    settings.endGroup();
 }
 
 InputBinding SDLInput::getBinding(InputAction action) const
@@ -370,13 +433,13 @@ bool SDLInput::isActionActive(const InputBinding& binding, const Uint8* keys) co
 {
     switch (binding.type) {
     case InputBinding::Type::Keyboard:
-        return keys[binding.code];
+        return binding.code > 0 && binding.code < SDL_NUM_SCANCODES && keys[binding.code];
     case InputBinding::Type::GamepadButton:
         if (m_controller)
             return SDL_GameControllerGetButton(m_controller,
                 static_cast<SDL_GameControllerButton>(binding.code));
         // Fallback: raw joystick button
-        if (m_joystick && binding.code < m_joystick_num_buttons)
+        if (m_joystick && binding.code>=0 && binding.code < m_joystick_num_buttons)
             return SDL_JoystickGetButton(m_joystick, binding.code);
         return false;
     case InputBinding::Type::GamepadAxis: {
@@ -394,6 +457,16 @@ bool SDLInput::isActionActive(const InputBinding& binding, const Uint8* keys) co
     }
 }
 
+void SDLInput::refreshController()
+{
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_JOYAXISMOTION, SDL_CONTROLLERDEVICEREMAPPED);
+    if ((m_controller && !SDL_GameControllerGetAttached(m_controller)) ||
+        (m_joystick && !SDL_JoystickGetAttached(m_joystick)))
+        closeController();
+    if (!hasGamepad() && SDL_NumJoysticks() > 0) openController();
+}
+
 JoystickState SDLInput::poll()
 {
     JoystickState s;
@@ -401,49 +474,39 @@ JoystickState SDLInput::poll()
 
     SDL_PumpEvents();
 
-    // Handle controller hotplug
-    SDL_Event ev;
-    while (SDL_PeepEvents(&ev, 1, SDL_GETEVENT, SDL_CONTROLLERDEVICEADDED, SDL_JOYDEVICEREMOVED) > 0) {
-        if ((ev.type == SDL_CONTROLLERDEVICEADDED || ev.type == SDL_JOYDEVICEADDED)
-            && !m_controller && !m_joystick)
-            openController();
-        else if ((ev.type == SDL_CONTROLLERDEVICEREMOVED || ev.type == SDL_JOYDEVICEREMOVED)
-                 && (m_controller || m_joystick))
-            closeController();
-    }
+    const Uint8* keys = SDL_GetKeyboardFocus() ? SDL_GetKeyboardState(nullptr) : m_keystate;
 
-    const Uint8* keys = m_keystate;
+    // Keep legacy aliases unless they conflict with an explicit 2600 key.
+    auto alias = [&](SDL_Scancode code){
+        for(int i=0; i<int(InputAction::LynxUp); ++i)
+            if(m_bindings[i].type==InputBinding::Type::Keyboard && m_bindings[i].code==code) return false;
+        return keys[code]!=0;
+    };
+    bool wasd_up    = alias(SDL_SCANCODE_W);
+    bool wasd_down  = alias(SDL_SCANCODE_S);
+    bool wasd_left  = alias(SDL_SCANCODE_A);
+    bool wasd_right = alias(SDL_SCANCODE_D);
+    bool wasd_fire  = alias(SDL_SCANCODE_RETURN);
 
-    // Also support WASD as secondary keyboard bindings (always active)
-    bool wasd_up    = keys[SDL_SCANCODE_W];
-    bool wasd_down  = keys[SDL_SCANCODE_S];
-    bool wasd_left  = keys[SDL_SCANCODE_A];
-    bool wasd_right = keys[SDL_SCANCODE_D];
-    bool wasd_fire  = keys[SDL_SCANCODE_RETURN];
+    s.up    = active(InputAction::Up,keys) || wasd_up;
+    s.down  = active(InputAction::Down,keys) || wasd_down;
+    s.left  = active(InputAction::Left,keys) || wasd_left;
+    s.right = active(InputAction::Right,keys) || wasd_right;
+    s.fire  = active(InputAction::Fire,keys) || wasd_fire;
 
-    s.up    = isActionActive(m_bindings[static_cast<int>(InputAction::Up)], keys) || wasd_up;
-    s.down  = isActionActive(m_bindings[static_cast<int>(InputAction::Down)], keys) || wasd_down;
-    s.left  = isActionActive(m_bindings[static_cast<int>(InputAction::Left)], keys) || wasd_left;
-    s.right = isActionActive(m_bindings[static_cast<int>(InputAction::Right)], keys) || wasd_right;
-    s.fire  = isActionActive(m_bindings[static_cast<int>(InputAction::Fire)], keys) || wasd_fire;
+    s.p1up    = active(InputAction::P1Up,keys);
+    s.p1down  = active(InputAction::P1Down,keys);
+    s.p1left  = active(InputAction::P1Left,keys);
+    s.p1right = active(InputAction::P1Right,keys);
+    s.p1fire  = active(InputAction::P1Fire,keys);
 
-    s.p1up    = isActionActive(m_bindings[static_cast<int>(InputAction::P1Up)], keys);
-    s.p1down  = isActionActive(m_bindings[static_cast<int>(InputAction::P1Down)], keys);
-    s.p1left  = isActionActive(m_bindings[static_cast<int>(InputAction::P1Left)], keys);
-    s.p1right = isActionActive(m_bindings[static_cast<int>(InputAction::P1Right)], keys);
-    s.p1fire  = isActionActive(m_bindings[static_cast<int>(InputAction::P1Fire)], keys);
+    s.select       = active(InputAction::Select,keys);
+    s.reset        = active(InputAction::Reset,keys);
+    s.p0DiffToggle = active(InputAction::P0DiffToggle,keys);
+    s.colorBWToggle= active(InputAction::ColorBWToggle,keys);
 
-    s.select       = isActionActive(m_bindings[static_cast<int>(InputAction::Select)], keys);
-    s.reset        = isActionActive(m_bindings[static_cast<int>(InputAction::Reset)], keys);
-    s.p0DiffToggle = isActionActive(m_bindings[static_cast<int>(InputAction::P0DiffToggle)], keys);
-    s.colorBWToggle= isActionActive(m_bindings[static_cast<int>(InputAction::ColorBWToggle)], keys);
-
-    // D-pad on recognized GameController as secondary direction input
+    // Keep the left analog stick as a secondary directional input.
     if (m_controller) {
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_UP))    s.up = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN))  s.down = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT))  s.left = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) s.right = true;
         // Left stick
         Sint16 lx = SDL_GameControllerGetAxis(m_controller, SDL_CONTROLLER_AXIS_LEFTX);
         Sint16 ly = SDL_GameControllerGetAxis(m_controller, SDL_CONTROLLER_AXIS_LEFTY);
@@ -451,11 +514,6 @@ JoystickState SDLInput::poll()
         if (lx > AXIS_DEADZONE)  s.right = true;
         if (ly < -AXIS_DEADZONE) s.up = true;
         if (ly > AXIS_DEADZONE)  s.down = true;
-        // A button as fire
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_A)) s.fire = true;
-        // Back/Start as Select/Reset
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_BACK))  s.select = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_START)) s.reset = true;
     }
     // Generic joystick fallback: axes 0/1 = stick, buttons 0=fire, 6=select, 7=start
     else if (m_joystick) {
@@ -477,11 +535,6 @@ JoystickState SDLInput::poll()
             if (hat & SDL_HAT_LEFT)  s.left = true;
             if (hat & SDL_HAT_RIGHT) s.right = true;
         }
-        // Common generic button mappings
-        if (m_joystick_num_buttons > 0 && SDL_JoystickGetButton(m_joystick, 0)) s.fire = true;
-        if (m_joystick_num_buttons > 1 && SDL_JoystickGetButton(m_joystick, 1)) s.fire = true;
-        if (m_joystick_num_buttons > 6 && SDL_JoystickGetButton(m_joystick, 6)) s.select = true;
-        if (m_joystick_num_buttons > 7 && SDL_JoystickGetButton(m_joystick, 7)) s.reset = true;
     }
 
     return s;
@@ -575,35 +628,26 @@ LynxInputState SDLInput::pollLynx()
 
     SDL_PumpEvents();
 
-    const Uint8* keys = m_keystate;
+    const Uint8* keys = SDL_GetKeyboardFocus() ? SDL_GetKeyboardState(nullptr) : m_keystate;
 
-    s.up      = isActionActive(m_bindings[static_cast<int>(InputAction::LynxUp)], keys);
-    s.down    = isActionActive(m_bindings[static_cast<int>(InputAction::LynxDown)], keys);
-    s.left    = isActionActive(m_bindings[static_cast<int>(InputAction::LynxLeft)], keys);
-    s.right   = isActionActive(m_bindings[static_cast<int>(InputAction::LynxRight)], keys);
-    s.a       = isActionActive(m_bindings[static_cast<int>(InputAction::LynxA)], keys);
-    s.b       = isActionActive(m_bindings[static_cast<int>(InputAction::LynxB)], keys);
-    s.leftShoulder  = isActionActive(m_bindings[static_cast<int>(InputAction::LynxLeftShoulder)], keys);
-    s.rightShoulder = isActionActive(m_bindings[static_cast<int>(InputAction::LynxRightShoulder)], keys);
-    s.start         = isActionActive(m_bindings[static_cast<int>(InputAction::LynxStart)], keys);
+    s.up      = active(InputAction::LynxUp,keys);
+    s.down    = active(InputAction::LynxDown,keys);
+    s.left    = active(InputAction::LynxLeft,keys);
+    s.right   = active(InputAction::LynxRight,keys);
+    s.a       = active(InputAction::LynxA,keys);
+    s.b       = active(InputAction::LynxB,keys);
+    s.leftShoulder  = active(InputAction::LynxLeftShoulder,keys);
+    s.rightShoulder = active(InputAction::LynxRightShoulder,keys);
+    s.start         = active(InputAction::LynxStart,keys);
 
     // Gamepad secondary input for Lynx
     if (m_controller) {
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_UP))    s.up = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_DOWN))  s.down = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_LEFT))  s.left = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) s.right = true;
         Sint16 lx = SDL_GameControllerGetAxis(m_controller, SDL_CONTROLLER_AXIS_LEFTX);
         Sint16 ly = SDL_GameControllerGetAxis(m_controller, SDL_CONTROLLER_AXIS_LEFTY);
         if (lx < -AXIS_DEADZONE) s.left = true;
         if (lx > AXIS_DEADZONE)  s.right = true;
         if (ly < -AXIS_DEADZONE) s.up = true;
         if (ly > AXIS_DEADZONE)  s.down = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_A)) s.a = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_B)) s.b = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_LEFTSHOULDER))  s.leftShoulder = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) s.rightShoulder = true;
-        if (SDL_GameControllerGetButton(m_controller, SDL_CONTROLLER_BUTTON_START)) s.start = true;
     }
 
     return s;

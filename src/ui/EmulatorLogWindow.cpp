@@ -1,8 +1,12 @@
 #include "EmulatorLogWindow.h"
 #include <QApplication>
+#include <QCloseEvent>
+#include <QCoreApplication>
 #include <QMutexLocker>
 #include <QMetaObject>
 #include <QDateTime>
+#include <QDir>
+#include <QSysInfo>
 
 EmulatorLogWindow* EmulatorLogWindow::s_instance   = nullptr;
 QtMessageHandler   EmulatorLogWindow::s_prevHandler = nullptr;
@@ -76,6 +80,35 @@ EmulatorLogWindow::EmulatorLogWindow(QWidget* parent)
         if (f.open(QIODevice::WriteOnly | QIODevice::Text))
             QTextStream(&f) << m_log->toPlainText();
     });
+}
+
+void EmulatorLogWindow::closeEvent(QCloseEvent* event)
+{
+    saveToFile();
+    QDialog::closeEvent(event);
+}
+
+void EmulatorLogWindow::saveToFile()
+{
+    QString log = m_log->toPlainText();
+    if (log.isEmpty()) return;
+
+    QString dir = QCoreApplication::applicationDirPath();
+    QString path = dir + QStringLiteral("/iris_log_%1.txt")
+        .arg(QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss"));
+
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        QTextStream out(&f);
+        out << "=== Iris Emulator Log ===\n"
+            << "Date: " << QDateTime::currentDateTime().toString(Qt::ISODate) << "\n"
+            << "Qt: " << qVersion() << "\n"
+            << "OS: " << QSysInfo::prettyProductName() << "\n"
+            << "PID: " << QCoreApplication::applicationPid() << "\n"
+            << QStringLiteral("-").repeated(60) << "\n\n"
+            << log;
+        qDebug() << "Log saved to" << path;
+    }
 }
 
 void EmulatorLogWindow::appendMessage(QtMsgType type, const QString& msg)

@@ -24,14 +24,20 @@ public:
     // Chamado pelo handler Qt — thread-safe
     void appendMessage(QtMsgType type, const QString& msg);
 
+    // Salva todo o log em arquivo com timestamp (auto na saída)
+    void saveToFile();
+
 private:
     explicit EmulatorLogWindow(QWidget* parent = nullptr);
+
+    void closeEvent(QCloseEvent* event) override;
 
     QPlainTextEdit* m_log   = nullptr;
     QCheckBox*      m_pause = nullptr;
     QCheckBox*      m_autoscroll = nullptr;
     int             m_maxLines   = 4000;
     QMutex          m_mutex;
+    QString         m_lastSavePath;
 
     static EmulatorLogWindow* s_instance;
     static QtMessageHandler   s_prevHandler;

@@ -3,8 +3,8 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 
-#include <QtCore/QSettings>
-#include <QtCore/QString>
+#include <QSettings>
+#include <QString>
 #include <cstdint>
 #include <cstring>
 
@@ -130,6 +130,10 @@ public:
     JaguarInputState pollJaguarKeyboard() const; // inline keyboard-only poll
 
     // Qt keyboard integration (SDL_GetKeyboardState doesn't work without an SDL window)
+    void refreshController();
+    void setKeypadDigit(int n, bool down) {
+        if(n>=0 && n<=9) m_keystate[n==0 ? SDL_SCANCODE_KP_0 : SDL_SCANCODE_KP_1+n-1]=down;
+    }
     void setQtKeyState(int qtKey, bool pressed);
     void clearAllKeyStates() { memset(m_keystate, 0, sizeof(m_keystate)); }
 
@@ -148,6 +152,8 @@ public:
     InputBinding pollForBinding(bool allowKeyboard, bool allowGamepad);
 
     static const char* actionName(InputAction action);
+    InputBinding padBindings[int(InputAction::Count)]{};
+    static InputBinding defaultPad(InputAction action);
     static InputBinding defaultBinding(InputAction action);
 
 private:
@@ -155,6 +161,9 @@ private:
     void openController(int index);
     void closeController();
     void applyProfile(const QString& profileName);
+    bool active(InputAction action,const Uint8 *keys) const {
+        return isActionActive(m_bindings[int(action)],keys) || isActionActive(padBindings[int(action)],keys);
+    }
     bool isActionActive(const InputBinding& binding, const Uint8* keys) const;
     static SDL_Scancode qtKeyToSdlScancode(int qtKey);
 

@@ -1132,6 +1132,9 @@ void MainWindow::restoreStateFromConfig()
         restoreGeometry(settings.value("MainWindow/Geometry").toByteArray());
     if (settings.contains("MainWindow/State"))
         restoreState(settings.value("MainWindow/State").toByteArray());
+
+    // Garante que nunca inicie em tela cheia — impossível sair sem menu
+    setWindowState(windowState() & ~Qt::WindowFullScreen);
 }
 
 void MainWindow::refreshGameList(bool invalidate_cache)
@@ -1306,23 +1309,33 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 void MainWindow::keyPressEvent(QKeyEvent* event)
 {
-    if (event->key() == Qt::Key_Escape && m_is_running)
+    if (event->key() == Qt::Key_Escape)
     {
-        if (m_overlay_widget->isOverlayVisible())
+        if (isFullScreen())
         {
-            // Resume
-            m_overlay_widget->hideOverlay();
-            onPauseActionToggled(false);
-            m_display_widget->setFocus();
+            showNormal();
+            m_ui.toolBar->setVisible(m_ui.actionViewToolbar->isChecked());
+            m_ui.statusBar->setVisible(m_ui.actionViewStatusBar->isChecked());
+            event->accept();
+            return;
         }
-        else
+
+        if (m_is_running)
         {
-            // Pause + show overlay
-            onPauseActionToggled(true);
-            m_overlay_widget->resize(m_display_widget->size());
-            m_overlay_widget->showOverlay();
+            if (m_overlay_widget->isOverlayVisible())
+            {
+                m_overlay_widget->hideOverlay();
+                onPauseActionToggled(false);
+                m_display_widget->setFocus();
+            }
+            else
+            {
+                onPauseActionToggled(true);
+                m_overlay_widget->resize(m_display_widget->size());
+                m_overlay_widget->showOverlay();
+            }
+            return;
         }
-        return;
     }
     QMainWindow::keyPressEvent(event);
 }

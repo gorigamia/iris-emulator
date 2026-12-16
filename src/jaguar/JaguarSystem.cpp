@@ -52,8 +52,7 @@ JaguarSystem::JaguarSystem(QObject *parent)
 {
     m_frame = QImage(326, 240, QImage::Format_RGB32);
     m_frame.fill(Qt::black);
-    QString logPath = QCoreApplication::applicationDirPath() + "/jaguar_iris.log";
-    LogInit(logPath.toLocal8Bit().data());
+    LogInit("jaguar_iris.log");
 }
 
 JaguarSystem::~JaguarSystem()
@@ -106,9 +105,15 @@ bool JaguarSystem::loadROM(const QString &path)
 
     qDebug() << "JaguarSystem: loading ROM" << path;
     QByteArray pathBytes = path.toLocal8Bit();
+    qDebug() << "JaguarSystem: path bytes:" << pathBytes;
+    extern uint32_t jaguarROMSize;
     try {
         qDebug() << "JaguarSystem: calling JaguarLoadFile...";
-        if (!JaguarLoadFile(pathBytes.data())) {
+        bool loadResult = JaguarLoadFile(pathBytes.data());
+        qDebug() << "JaguarSystem: JaguarLoadFile returned:" << loadResult;
+        qDebug() << "JaguarSystem: ROM size (global):" << Qt::hex << jaguarROMSize;
+        qDebug() << "JaguarSystem: CRC32 after load:" << Qt::hex << jaguarMainROMCRC32;
+        if (!loadResult) {
             qWarning() << "JaguarSystem: failed to load" << path;
             DACDone();
             JaguarDone();
@@ -122,16 +127,9 @@ bool JaguarSystem::loadROM(const QString &path)
     }
     qDebug() << "JaguarSystem: ROM loaded, CRC32:" << Qt::hex << jaguarMainROMCRC32;
 
-    m_activePatch = nullptr;
-    QString filenameUpper = QFileInfo(path).fileName().toUpper();
-    for (int i = 0; i < kJagPatchDBCount; ++i) {
-        if ((kJagPatchDB[i].crc32 != 0 && kJagPatchDB[i].crc32 == jaguarMainROMCRC32) ||
-            filenameUpper.contains(QString(kJagPatchDB[i].name).toUpper())) {
-            m_activePatch = &kJagPatchDB[i];
-            qDebug() << "JaguarSystem: patch active for" << kJagPatchDB[i].name;
-            break;
-        }
-    }
+    m_activePatch = JaguarHackDB::find(jaguarMainROMCRC32, QFileInfo(path).fileName());
+    if (m_activePatch)
+        qDebug() << "JaguarSystem: hack active for" << m_activePatch->name;
 
     m_doomInStall      = false;
     m_doomTicStall     = 0;
@@ -175,21 +173,13 @@ void JaguarSystem::step()
 {
     if (m_initialized && m_running) {
         try {
-            // Update input stubs
             memcpy(joypad0Buttons, m_joypad0, sizeof(m_joypad0));
-            
-            // Execute core
-            qDebug() << "JaguarSystem: executing core step...";
             JaguarExecuteNew();
-            qDebug() << "JaguarSystem: core step finished.";
         } catch (...) {
             qCritical() << "JaguarSystem: CRASH in JaguarExecuteNew!";
             m_running = false;
         }
     }
-    static int stepCount = 0;
-    if (stepCount % 60 == 0) qDebug() << "JaguarSystem: step" << stepCount;
-    stepCount++;
 
     memcpy(joypad1Buttons, m_joypad1, sizeof(m_joypad1));
 
@@ -225,9 +215,9 @@ void JaguarSystem::applyPatches()
 {
     if (!m_activePatch) return;
     const uint32_t pc = m68k_get_reg(nullptr, M68K_REG_PC);
-    for (int i = 0; i < m_activePatch->count; ++i) {
-        if (m_activePatch->entries[i].m68kPC != pc) continue;
-        switch (m_activePatch->entries[i].action) {
+    for (const auto& entry : m_activePatch->patches) {
+        if (entry.m68kPC != pc) continue;
+        switch (entry.action) {
         case JagPatchAction::Doom_MenuStall:     patch_Doom_MenuStall();     break;
         case JagPatchAction::CF_DrawSky:         patch_CF_DrawSky();         break;
         case JagPatchAction::CF_BufferFlip:      patch_CF_BufferFlip();      break;
