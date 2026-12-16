@@ -29,6 +29,22 @@ This repository is under active development. The current desktop build is the Qt
 
 ROMs, BIOS files, and copyrighted game assets are **not included**.
 
+## Game compatibility
+
+> Percentages are **estimates** based on implemented core/mappers/features in this repo's current code. They are not a full ROM-by-ROM compatibility test. "Playable" here means expected to boot and be playable in common cases; some titles may have graphics/audio/timing issues.
+
+| System | Reference library entries | Core / mapper support (code) | Estimated playable | Estimated not playable / untested |
+|---|---:|---|---:|---:|
+| Atari 2600 | 1948 (`src/resources/2600.list`) | 6507 + TIA + RIOT; mappers: 2K/4K (no mapper), F8/F8SC, F6/F6SC, F4/F4SC, E0, E7, FE, 3F, 3E, FA; banked fallback by ROM size | ~70% | ~30% (unsupported/rare mappers, timing-sensitive titles, untested) |
+| Atari Lynx | 434 (`src/resources/Lynx.list`) | Gearlynx core integrated; LNX/LX/LYX/O, HLE boot, optional `lynxboot.img` for commercial titles | ~60% | ~40% (untested library, BIOS-dependent/edge-case titles) |
+| Atari Jaguar | 207 (`src/resources/Jaguar.list`) | Virtual Jaguar RX-based core integration; cartridge formats `.jag/.j64/.abs/.cof/.rom/.bin` | ~15% | ~85% (active bring-up; many titles untested/broken) |
+| Jaguar CD | n/a (no bundled list yet) | Experimental via external `virtualjaguar_libretro.dll` plugin (`.cue/.cdi/.chd`) | Unknown (plugin-dependent) | Unknown (no plugin = not supported) |
+
+Notes:
+- Atari 2600 unsupported/rare mapper schemes (e.g. DPC/DPC+, CV, AR, UA, and other niche formats not listed above) are expected to fail or behave incorrectly.
+- Jaguar/Jaguar CD compatibility is early; the TODO tracks bring-up work (e.g. Rayman bring-up/blue-screen fixes) but there is no passing compatibility sweep.
+- Lynx/Jaguar/2600 save states: Lynx only (F5/F9).
+
 ## Features (current build)
 
 - Qt desktop UI with game library (list and cover views).
