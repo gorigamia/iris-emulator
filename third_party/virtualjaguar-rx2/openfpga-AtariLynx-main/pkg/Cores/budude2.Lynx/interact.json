@@ -1,0 +1,136 @@
+{
+  "interact": {
+    "magic": "APF_VER_1",
+    "variables": [
+      {
+        "name": "Reset core",
+        "id": 10,
+        "type": "action",
+        "enabled": true,
+        "address": "0xF0000000",
+        "value": 1
+      },
+      {
+        "name": "Orientation",
+        "id": 1010,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFE7FF",
+        "defaultval": 0,
+        "options": [
+          { "name": "Horz",    "value": "0x0000" },
+          { "name": "Vert",    "value": "0x0800" }
+        ]
+      },
+      {
+        "name": "Turbo",
+        "id": 1001,
+        "type": "check",
+        "persist": true,
+        "enabled": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFFFE",
+        "defaultval": "0x00000000",
+        "value":      "0x00000001"
+      },
+      {
+        "name": "FPS Overlay",
+        "id": 1002,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFFFD",
+        "value":      "0x00000002"
+      },
+      {
+        "name": "Enable FF",
+        "id": 1004,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "defaultval": 0,
+        "mask":       "0xFFFFFFF7",
+        "value":      "0x00000008"
+      },
+      {
+        "name": "Enable FF Sound",
+        "id": 1003,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFFFB",
+        "value":      "0x00000004"
+      },
+      {
+        "name": "Speed Select",
+        "id": 1006,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFF9F",
+        "defaultval": 0,
+        "options": [
+          { "name": "400%", "value": "0x00" },
+          { "name": "133%", "value": "0x20" },
+          { "name": "160%", "value": "0x40" },
+          { "name": "200%", "value": "0x60" }
+        ]
+      },
+      {
+        "name": "Buffer Video",
+        "id": 1005,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "defaultval": 0,
+        "mask":       "0xFFFFFFEF",
+        "value":      "0x00000010"
+      },
+      {
+        "name": "Flickerblend",
+        "id": 1007,
+        "type": "list",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "mask":       "0xFFFFFE7F",
+        "defaultval": 0,
+        "options": [
+          { "name": "Off",      "value": "0x00" },
+          { "name": "2 Frames", "value": "0x80" },
+          { "name": "3 Frames", "value": "0x100" }
+        ]
+      },
+      {
+        "name": "Sync 60 Hz",
+        "id": 1008,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "defaultval": 0,
+        "mask":       "0xFFFFFDFF",
+        "value":      "0x00000200"
+      },
+      {
+        "name": "240p",
+        "id": 1011,
+        "type": "check",
+        "enabled": true,
+        "persist": true,
+        "address":    "0xF2000000",
+        "defaultval": 0,
+        "mask":       "0xFFDFFFFF",
+        "value":      "0x00200000"
+      }
+    ],
+    "messages": []
+  }
+}

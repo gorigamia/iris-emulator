@@ -1,0 +1,50 @@
+{
+    "video": {
+        "magic": "APF_VER_1",
+        "scaler_modes": [
+            {
+                "width": 160,
+                "height": 102,
+                "aspect_w": 160,
+                "aspect_h": 102,
+                "rotation": 0,
+                "mirror": 0
+            },
+            {
+                "width": 160,
+                "height": 102,
+                "aspect_w": 160,
+                "aspect_h": 102,
+                "rotation": 90,
+                "mirror": 0
+            },
+            {
+                "width": 160,
+                "height": 104,
+                "aspect_w": 160,
+                "aspect_h": 104,
+                "rotation": 270,
+                "mirror": 0
+            },
+            {
+                "width": 320,
+                "height": 204,
+                "aspect_w": 320,
+                "aspect_h": 204,
+                "rotation": 0,
+                "mirror": 0
+            }
+
+        ],
+        "display_modes": [
+            { "id": "0x81" },
+            { "id": "0x82" },
+            { "id": "0x10" },
+            { "id": "0x20" },
+            { "id": "0x30" },
+            { "id": "0x40" },
+            { "id": "0xE0" },
+            { "id": "0xE1" }
+        ]
+    }
+}
