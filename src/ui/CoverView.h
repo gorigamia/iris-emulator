@@ -1,11 +1,17 @@
 #pragma once
 #include <QtWidgets>
 #include <QtNetwork>
+#include <memory>
 
 class CoverView : public QListWidget {
     QNetworkAccessManager network;
     QHash<QString,QString> index;
     QSet<QString> pending;
+    QHash<QString,QString> titles;
+    unsigned generation=0;
+    QString canonical(const QString& path) const{
+        return titles.value(path,QFileInfo(path).completeBaseName());
+    }
     QString root;
     QHash<QString,QString> bundled;
     bool automatic=false;
@@ -38,8 +44,8 @@ class CoverView : public QListWidget {
                        <<rom.absolutePath()+"/covers/"+rom.completeBaseName()+ext
                        <<root+"/"+rom.completeBaseName()+ext;
             }
-            options<<bundled.value(console+norm(rom.completeBaseName()))
-                   <<bundled.value(console+norm(title(rom.completeBaseName()).section(" - ",0,0)));
+            options<<bundled.value(console+norm(canonical(path)))
+                   <<bundled.value(console+norm(title(canonical(path)).section(" - ",0,0)));
             for(auto file:options){
                 if(file.isEmpty())continue;
                 if(!QFileInfo::exists(file))continue;
@@ -51,7 +57,7 @@ class CoverView : public QListWidget {
                 if(!image.isNull()) break;
             }
             if(image.isNull()){
-                if(automatic && !attempted.contains(path) && !lookup(console,rom.completeBaseName()).isEmpty()){
+                if(automatic && !attempted.contains(path) && !lookup(console,canonical(path)).isEmpty()){
                     attempted.insert(path);
                     QTimer::singleShot(0,this,[this,path,console]{if(automatic) download(path,console,true);});
                 }
@@ -77,7 +83,7 @@ class CoverView : public QListWidget {
     void download(QString path, QString console,bool quiet=false){
         if(pending.contains(path))return;
         QString platform=console=="Atari 2600"?"2600":console;
-        QString name=title(QFileInfo(path).completeBaseName());
+        QString name=title(canonical(path));
         QString match=lookup(platform,name);
         if(match.isEmpty()){
             QMessageBox::information(this,"Capa","Título sem correspondência no índice. Use Escolher capa para adicionar uma imagem local.");
@@ -160,6 +166,62 @@ public:
             for(auto name:collection.entryInfoList({"*.png","*.jpg"},QDir::Files))
                 bundled[(platform=="2600"?"Atari 2600":platform)+norm(name.completeBaseName())]=name.absoluteFilePath();
         }
+    }
+    void identify(QTreeWidget* tree,std::function<void()> done){
+        using Matches=QHash<QString,QString>;
+        QStringList files;
+        const auto revision=++generation;
+        for(int i=0;i<tree->topLevelItemCount();++i){
+            auto row=tree->topLevelItem(i);
+            if(row->text(2)!="Jaguar CD") files<<row->data(1,Qt::UserRole).toString();
+        }
+        if(files.isEmpty())return;
+        auto found=std::make_shared<Matches>();
+        auto worker=QThread::create([files,found,cache=root+"/catalog.ini"]{
+            QFile db(":/game_catalog.tsv");
+            if(!db.open(QIODevice::ReadOnly))return;
+            Matches names;
+            while(!db.atEnd()){
+                auto parts=QString::fromUtf8(db.readLine()).trimmed().split('\t');
+                if(parts.size()==3) names.insert(parts[0],parts[1]+"\t"+parts[2]);
+            }
+            QSettings stored(cache,QSettings::IniFormat);
+            for(auto path:files){
+                QFileInfo info(path);
+                if(info.size()>16*1024*1024)continue;
+                auto id=QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(),QCryptographicHash::Sha256).toHex());
+                auto stamp=QString::number(info.size())+"-"+QString::number(info.lastModified().toMSecsSinceEpoch())+"/";
+                auto value=stored.value(id).toString();
+                if(!value.startsWith(stamp)){
+                    QFile rom(path);
+                    QCryptographicHash sha(QCryptographicHash::Sha1);
+                    if(!rom.open(QIODevice::ReadOnly) || !sha.addData(&rom)) continue;
+                    value=stamp+QString::fromLatin1(sha.result().toHex());
+                    stored.setValue(id,value);
+                }
+                auto name=names.value(value.mid(stamp.size()));
+                if(!name.isEmpty()) found->insert(path,name);
+            }
+        });
+        connect(worker,&QThread::finished,worker,&QObject::deleteLater);
+        connect(worker,&QThread::finished,this,[this,tree,found,revision,done]{
+            if(revision!=generation)return;
+            bool sort=tree->isSortingEnabled();
+            tree->setSortingEnabled(false);
+            titles.clear();
+            for(int i=0;i<tree->topLevelItemCount();++i){
+                auto row=tree->topLevelItem(i);
+                auto path=row->data(1,Qt::UserRole).toString();
+                auto parts=found->value(path).split('\t');
+                if(parts.size()!=2 || row->text(2)!=parts[0])continue;
+                titles[path]=parts[1];
+                row->setText(1,parts[1]);
+                QPixmapCache::remove(target(path));
+            }
+            tree->setSortingEnabled(sort);
+            done();
+        });
+        worker->start(QThread::LowPriority);
     }
     void rebuild(QTreeWidget *tree){
         clear();

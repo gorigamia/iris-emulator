@@ -25,7 +25,7 @@ This repository is under active development. The current desktop build is the Qt
 - **Atari 2600**: playable core work in progress (6507/TIA/RIOT, common banked mappers including F8/F6/F4/E0/SC/3F/3E/FA/FE).
 - **Atari Lynx**: powered by Gearlynx integration; HLE boot supported, optional `lynxboot.img` BIOS for commercial titles.
 - **Atari Jaguar**: powered by a Virtual Jaguar RX-based core integration; cartridge boot/playback work in progress.
-- **Jaguar CD**: optional separate Libretro Virtual Jaguar plugin (`virtualjaguar_libretro.dll`) for CD images (`.cue/.cdi/.chd`). Without the plugin, cartridge formats only.
+- **Jaguar CD** uses the same Jaguar processor and video implementation as cartridges, with native CUE/BIN boot and partial CD BIOS services.
 
 ROMs, BIOS files, and copyrighted game assets are **not included**.
 
@@ -38,7 +38,7 @@ ROMs, BIOS files, and copyrighted game assets are **not included**.
 | Atari 2600 | 1948 (`src/resources/2600.list`) | 15 | 6507 + TIA + RIOT; mappers: 2K/4K (no mapper), F8/F8SC, F6/F6SC, F4/F4SC, E0, E7, FE, 3F, 3E, FA; banked fallback by ROM size | ~70% | ~30% (unsupported/rare mappers, timing-sensitive titles, untested) |
 | Atari Lynx | 434 (`src/resources/Lynx.list`) | 119 | Gearlynx core integrated; LNX/LX/LYX/O, HLE boot, optional `lynxboot.img` for commercial titles | ~60% | ~40% (untested library, BIOS-dependent/edge-case titles) |
 | Atari Jaguar | 207 (`src/resources/Jaguar.list`) | 0 logged | Virtual Jaguar RX-based core integration; cartridge formats `.jag/.j64/.abs/.cof/.rom/.bin` | ~15% | ~85% (active bring-up; many titles untested/broken) |
-| Jaguar CD | n/a (no bundled list yet) | 0 logged | Experimental via external `virtualjaguar_libretro.dll` plugin (`.cue/.cdi/.chd`) | Unknown (plugin-dependent) | Unknown (no plugin = not supported) |
+| Jaguar CD | n/a | synthetic boot and sector read | Native CUE/BIN loader | Unknown | Commercial discs unverified |
 
 Notes:
 - Smoke-tested passes come from a user-provided partial log (2026-12-16) using `tests/cores.cpp`'s probe: exit code 0, `visible=1`, `changes>0`. That confirms boot, a non-black frame and at least one changed frame — **not** full playability. Some passes have very low `changes` (1-6) and may only show a title/static screen.
@@ -67,7 +67,7 @@ Notes:
 | Atari 2600 | `.a26`, `.bin`, `.rom` |
 | Atari Lynx | `.lnx`, `.lyx`, `.o` (and `.bin`/`.rom` when Lynx header/content is detected) |
 | Atari Jaguar | `.jag`, `.j64`, `.abs`, `.cof`, `.rom`, `.bin` |
-| Jaguar CD | `.cue`, `.cdi`, `.chd` (requires VJ Libretro CD plugin) |
+| Jaguar CD | `.cue` with raw 2352-byte BIN tracks |
 
 ## Default controls
 
@@ -111,7 +111,7 @@ Notes:
 Requirements:
 - Visual Studio 2022 (C++ Desktop + Windows SDK)
 - CMake 3.18+
-- Qt 6.5+ (Widgets, Network) for MSVC x64
+- Qt 6.5+ (Widgets, Network, OpenGLWidgets) for MSVC x64
 - SDL2 development package (MSVC)
 
 The project expects SDL2 at `build/deps/SDL2-2.30.9/cmake` by default and looks for Qt under `build/deps/Qt/6.8.3/msvc2022_64` (or your `CMAKE_PREFIX_PATH`). Gearlynx is fetched automatically by CMake when missing; for offline builds pass `-DGEARLYNX_ROOT=path/to/Gearlynx`.
@@ -124,9 +124,17 @@ cmake --install build/desktop --config Release --prefix "$PWD/out/IrisQt"
 ./out/IrisQt/irisemulator.exe
 ```
 
-### Jaguar CD plugin (optional)
+### Display and game checks
 
-Jaguar CD support uses a separate [virtualjaguar-libretro](https://github.com/libretro/virtualjaguar-libretro) plugin. Place `virtualjaguar_libretro.dll` and required license files in `build/deps/vjcd` (or set `VJ_CD_DIR`) before configuring. Builds without the plugin still support cartridge formats.
+OpenGL is the default presentation path for [RTSS monitoring](docs/RivaTuner.md). Select software video in settings and restart, or set `IRIS_SOFTWARE_VIDEO=1` before launching.
+
+Recent checks with automatic blitter selection reached combat in Fight for Life, the second puzzle in Flip Out! and ball launch on the Ruiner table in Ruiner Pinball. These are short gameplay checks. The Tower table and longer sessions still need verification.
+
+### Jaguar boot and discs
+
+In Settings → Consoles, choose an integrated Jaguar BIOS (M or K), a 128 KiB boot ROM, or direct startup. The BIOS runs before a clean cartridge reset at the entry address, with a 35-second timeout. RAM programs and headerless dumps launch directly. CPU and GPU scaling is optional and can affect games that rely on instruction timing.
+
+The native CD reader supports raw 2352-byte BIN tracks next to a CUE sheet. It implements a subset of the [CD BIOS service table](https://asterick.github.io/jag-docs/cdrom/bios-api.html). The reader clocks 32-bit pairs at 44.1 or 88.2 kHz. It offers direct stereo playback, a Jerry SSI path for custom DSP code, and high-level buffer transfers. These have only been tested with synthetic data. Full drive control, compressed images and commercial compatibility are unfinished.
 
 ## Tests
 
@@ -168,6 +176,7 @@ $env:SDL_AUDIODRIVER = "dummy"
 - Virtual Jaguar / Virtual Jaguar RX code used by the Jaguar integration (GPL-3.0; see upstream licenses)
 - Qt 6 Widgets - UI
 - SDL2 - audio/input
+- The SHA-1 and title index in src/resources/game_catalog.tsv comes from [No-Intro metadata](https://github.com/libretro/libretro-database/tree/master/metadat/no-intro) for Jaguar, Lynx and Atari 2600.
 - libretro-thumbnails metadata/filenames used for optional cover matching
 
 ## License

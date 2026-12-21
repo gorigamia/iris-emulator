@@ -40,6 +40,7 @@ class Preferences : public QDialog {
     QHash<QString,QCheckBox*> checks;
     QComboBox *device = new QComboBox;
     QSlider *volume = new QSlider(Qt::Horizontal);
+    QLineEdit *jagBios = new QLineEdit;
     QLineEdit *bios = new QLineEdit;
     QListWidget *folders = new QListWidget;
     QListWidget *keys = new QListWidget;
@@ -94,6 +95,7 @@ public:
         tabs->setUsesScrollButtons(false);
         layout->addWidget(tabs);
         auto video = page("Vídeo");
+        choice(video,"renderer","Saída ao reiniciar",{"OpenGL • RivaTuner (RTSS)","Software • Qt"});
         choice(video,"aspect","Proporção",{"Automática (TV 4:3 ou Lynx nativo)","Pixels originais","Preencher janela","Escala inteira"});
         choice(video,"filter","Filtro",{"Pixels nítidos","Suavização bilinear"});
         check(video,"lines","Simular linhas de varredura");
@@ -148,6 +150,19 @@ public:
         auto system = page("Consoles");
         choice(system,"region","Jaguar • Região",{"NTSC (59,94 Hz)","PAL (50 Hz)"});
         choice(system,"blitter","Jaguar • Blitter",{"Automático por jogo","Preciso","Rápido"});
+        choice(system,"jagSpeed","Jaguar • CPU e GPU",{"Original (100%)","125%","150%","200%"});
+        choice(system,"jagBoot","Jaguar • Inicialização",{"BIOS integrada M","BIOS integrada K","BIOS de arquivo","Direta (sem introdução)"});
+        jagBios->setText(cfg.value("jagBios").toString());
+        jagBios->setPlaceholderText("ROM de inicialização do Jaguar");
+        auto browseJag=new QPushButton("Procurar…");
+        auto jagRow=new QHBoxLayout;
+        jagRow->addWidget(jagBios);
+        jagRow->addWidget(browseJag);
+        system->addRow("Jaguar • BIOS",jagRow);
+        connect(browseJag,&QPushButton::clicked,this,[this]{
+            auto name=QFileDialog::getOpenFileName(this,"BIOS do Jaguar",jagBios->text(),"BIOS (*.rom *.bin *.j64);;Todos (*)");
+            if(!name.isEmpty()){jagBios->setText(name);combos["jagBoot"]->setCurrentIndex(2);}
+        });
         choice(system,"tv","Atari 2600 • Região",{"Automática","NTSC","PAL"});
         bios->setText(cfg.value("bios").toString());
         bios->setPlaceholderText("Busca automática");
@@ -249,6 +264,15 @@ public:
         buttons->addButton("Cancelar",QDialogButtonBox::RejectRole);
         connect(buttons,&QDialogButtonBox::rejected,this,&QDialog::reject);
         connect(buttons,&QDialogButtonBox::accepted,this,[this]{
+            if(combos["jagBoot"]->currentIndex()==2){
+                QFile rom(jagBios->text().trimmed());
+                QByteArray header;
+                if(rom.open(QIODevice::ReadOnly) && rom.size()==131072) header=rom.read(8);
+                if(header.size()!=8 || header[4]!=0 || (header[5]&0xfe)!=0xe0 || (header[7]&1)){
+                    QMessageBox::warning(this,"BIOS do Jaguar","Escolha uma BIOS de 128 KiB com vetor de inicialização válido ou use a BIOS integrada.");
+                    return;
+                }
+            }
             auto path=bios->text().trimmed();
             if(!path.isEmpty() && (!QFileInfo(path).isFile() || QFileInfo(path).size()!=512)){
                 QMessageBox::warning(this,"BIOS do Lynx","Selecione uma BIOS de 512 bytes ou limpe o campo para usar a busca automática.");
@@ -259,6 +283,7 @@ public:
             cfg.setValue("device",device->currentData());
             cfg.setValue("volume",volume->value());
             cfg.setValue("bios",path);
+            cfg.setValue("jagBios",jagBios->text().trimmed());
             QStringList paths;
             for(int i=0;i<folders->count();++i) paths<<folders->item(i)->text();
             cfg.setValue("folders",paths);

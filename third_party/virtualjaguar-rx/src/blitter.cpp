@@ -1556,8 +1556,18 @@ void BlitterInit(void)
 }
 
 
+// Writes are still synchronous. Account for bus time when a program
+// polls B_CMD so a full framebuffer copy cannot repeat every few CPU cycles.
+static uint64_t remainingBusCycles;
+static bool timedBlits;
+void BlitterSetTiming(bool enabled) { timedBlits = enabled; remainingBusCycles = 0; }
+void BlitterAdvance(uint32_t clocks) {
+    remainingBusCycles = remainingBusCycles > clocks ? remainingBusCycles - clocks : 0;
+}
+
 void BlitterReset(void)
 {
+    remainingBusCycles=0;
 	// Clear full register file (0x00-0xFF).
 	// VJ only cleared 0xA0 bytes, leaving PATTERNDATA/SRCDATA/INTENSITY/Z
 	// upper area (0xA0-0xFF) uninitialized, causing corruption in DOOM and other
@@ -1587,7 +1597,7 @@ uint8_t BlitterReadByte(uint32_t offset, uint32_t who/*=UNKNOWN*/)
 	if (offset == (0x38 + 2))
 		return 0x08;
 	if (offset == (0x38 + 3))
-		return 0x05;	// always idle/never stopped (collision detection ignored!)
+		return remainingBusCycles ? 0x04 : 0x05;
 
 // CHECK HERE ONCE THIS FIX HAS BEEN TESTED: [X]
 //Fix for AvP:
@@ -1751,6 +1761,17 @@ if (blit_start_log)
 #endif
 #else
 	{
+        if (timedBlits && !vjs.useJaguarBIOS) {
+            const uint32_t command=GET32(blitter_ram, COMMAND);
+            const uint32_t flags=GET32(blitter_ram, (command & 0x800) ? 0x28 : 0x04);
+            const uint32_t pixels=GET16(blitter_ram, PIXLINECOUNTER+2);
+            const uint32_t lines=GET16(blitter_ram, PIXLINECOUNTER);
+            const uint32_t depth=(flags>>3)&7;
+            const uint32_t step=(flags>>16)&3;
+            const uint32_t group=(step==0 && depth<=5) ? (64u>>depth) : 1;
+            const unsigned transfers=1+bool(command&1)+bool(command&8);
+            remainingBusCycles=uint64_t((pixels+group-1)/group)*lines*transfers;
+        }
 		if (vjs.useFastBlitter)
 			blitter_blit(GET32(blitter_ram, 0x38));
 		else

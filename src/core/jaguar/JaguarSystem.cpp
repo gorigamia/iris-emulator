@@ -1,10 +1,12 @@
 #include "JaguarSystem.h"
+#include "JaguarCD.h"
 
 #include "jaguar.h"
 #include <tom.h>
 #include "jerry.h"
 #include "dsp.h"
 #include "gpu.h"
+#include "blitter.h"
 #include <memory.h>
 #include <settings.h>
 #include "joystick.h"
@@ -29,6 +31,7 @@ extern uint32_t    jaguarMainROMCRC32;
 extern uint32_t    jaguarRunAddress;
 
 
+uint32_t JaguarSystem::cartridgeCRC() const { return jaguarMainROMCRC32; }
 uint32_t JaguarSystem::programCounter() const { return m68k_get_reg(nullptr,M68K_REG_PC); }
 
 JaguarSystem::JaguarSystem()
@@ -42,6 +45,7 @@ JaguarSystem::~JaguarSystem()
 {
     stop();
     if (m_initialized) {
+        JaguarCDClose();
         JaguarDone();
         m_initialized = false;
     }
@@ -51,6 +55,7 @@ JaguarSystem::~JaguarSystem()
 bool JaguarSystem::loadROM(const std::string& path)
 {
     if (m_initialized) {
+        JaguarCDClose();
         JaguarDone();
         m_initialized = false;
     }
@@ -66,7 +71,7 @@ bool JaguarSystem::loadROM(const std::string& path)
     vjs.useRetailBIOS           = qs.getBool("Jaguar/RetailBIOS", false);
     vjs.DRAM_size               = 0x200000;
     vjs.jaguarModel             = JAG_M_SERIES;
-    vjs.biosType                = BT_M_SERIES;
+    vjs.biosType                = qs.getBool("Jaguar/KSeries",false) ? BT_K_SERIES : BT_M_SERIES;
     vjs.allowM68KExceptionCatch = false;
     vjs.allowWritesToROM        = true;
 
@@ -92,12 +97,20 @@ bool JaguarSystem::loadROM(const std::string& path)
     try {
         printf("JaguarSystem: calling JaguarLoadFile...\n");
         std::string pathMut = path; // mutable copy
-        bool loadResult = JaguarLoadFile(&pathMut[0]);
+        auto ext=std::filesystem::path(path).extension().string();
+        std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return char(std::tolower(c));});
+        bool loadResult;
+        if(ext==".cue"){
+            jaguarCartInserted=false;
+            jaguarROMSize=jaguarMainROMCRC32=0;
+            loadResult=JaguarCDBoot(path,jaguarRunAddress);
+        }else loadResult=JaguarLoadFile(&pathMut[0]);
         printf("JaguarSystem: JaguarLoadFile returned: %d\n", loadResult);
         printf("JaguarSystem: ROM size: %u\n", jaguarROMSize);
         printf("JaguarSystem: CRC32: %08X\n", jaguarMainROMCRC32);
         if (!loadResult) {
             printf("JaguarSystem: failed to load %s\n", path.c_str());
+            JaguarCDClose();
             JaguarDone();
             m_initialized = false;
             return false;
@@ -110,10 +123,13 @@ bool JaguarSystem::loadROM(const std::string& path)
     printf("JaguarSystem: ROM loaded, CRC32: %08X\n", jaguarMainROMCRC32);
 
     std::filesystem::path fp(path);
-    m_activePatch = JaguarHackDB::find(jaguarMainROMCRC32, fp.filename().string());
+    m_activePatch = !jaguarMainROMCRC32 ? nullptr : JaguarHackDB::find(jaguarMainROMCRC32, fp.filename().string());
     // Filename matches are useful for discovery, but only use a verified
     // image for timing-sensitive blitter defaults. An explicit setting wins.
     const bool exact = m_activePatch && m_activePatch->crc32 == jaguarMainROMCRC32;
+    extern uint32_t irisGPUWaitPC;
+    irisGPUWaitPC = exact ? m_activePatch->compat.gpu_wait_pc : 0;
+    BlitterSetTiming(exact && m_activePatch->compat.timed_blits);
     DSPSetIgnoreHaltedIRQ(exact && m_activePatch->compat.ignore_halted_dsp_irq);
     const bool original = exact && m_activePatch->compat.use_original_blitter;
     vjs.useFastBlitter = qs.getBool("Jaguar/FastBlitter", original);
@@ -128,9 +144,24 @@ bool JaguarSystem::loadROM(const std::string& path)
     m_cmCurrentBufAddr = 0;
 
     printf("JaguarSystem: resetting core...\n");
-    if (vjs.useJaguarBIOS)
-        vjs.useJaguarBIOS = jaguarCartInserted && jaguarROMSize >= 0x100000 &&
-                           jaguarROMSize % 0x100000 == 0 && SelectBIOS(vjs.biosType);
+    vjs.useJaguarBIOS = vjs.useJaguarBIOS && jaguarCartInserted &&
+                        jaguarROMSize >= 0x100000 && jaguarROMSize % 0x100000 == 0 &&
+                        !(exact && m_activePatch->compat.raw_load_address) &&
+                        JaguarReadLong(0x800404)==jaguarRunAddress;
+    if (vjs.useJaguarBIOS) {
+        auto bios = qs.getString("Jaguar/BIOSFile","");
+        if (bios.empty()) {
+            if (!SelectBIOS(vjs.biosType)) return false;
+        } else {
+            extern uint8_t jagMemSpace[];
+            auto rom = jagMemSpace + 0xe00000;
+            std::ifstream file(std::filesystem::u8path(bios),std::ios::binary);
+            if (!file.read(reinterpret_cast<char*>(rom),0x20000) || file.peek()!=EOF ||
+                rom[4] || (rom[5]&0xfe)!=0xe0 || (rom[7]&1)) return false;
+        }
+    }
+    extern double irisProcessorScale;
+    irisProcessorScale = std::clamp(qs.getInt("Jaguar/Performance",100),100,200) / 100.0;
     JaguarReset();
     printf("JaguarSystem: core reset complete.\n");
     m_audioEnabled = vjs.audioEnabled;
@@ -163,8 +194,15 @@ void JaguarSystem::stop()
 void JaguarSystem::step()
 {
     if (!m_initialized || !m_running) return;
-    memcpy(joypad0Buttons, m_joypad0, sizeof(m_joypad0));
-    memcpy(joypad1Buttons, m_joypad1, sizeof(m_joypad1));
+    // The retail BIOS skips its 3D sequence on a button press.
+    // Keep Option available as a deliberate skip, including on restart.
+    if (vjs.useJaguarBIOS && !m_joypad0[BUTTON_OPTION]) {
+        memset(joypad0Buttons, 0, sizeof(m_joypad0));
+        memset(joypad1Buttons, 0, sizeof(m_joypad1));
+    } else {
+        memcpy(joypad0Buttons, m_joypad0, sizeof(m_joypad0));
+        memcpy(joypad1Buttons, m_joypad1, sizeof(m_joypad1));
+    }
     JaguarExecuteNew();
     m_frameWidth = std::clamp<int>(TOMFinishFrame(), 1, kTexW);
     applyPatches();
@@ -187,7 +225,7 @@ int JaguarSystem::getFrameWidth() const
 
 int JaguarSystem::getFrameHeight() const
 {
-    return TOMGetVideoModeHeight();
+    return TOMGetVideoModeHeight() * ((TOMGetVP() & 1) ? 1 : 2);
 }
 
 void JaguarSystem::applyPatches()

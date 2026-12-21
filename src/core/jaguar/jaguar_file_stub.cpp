@@ -102,7 +102,17 @@ bool JaguarLoadFile(char * path)
         offset = 0x2e;
         base = read32(0x22);
         length = read32(0x26);
+        // Some Jaguar Server v3 tools emit zero for the payload length.
+        if (!length) length = size-offset;
         entry = read32(0x2a);
+    } else if (size>=0x2c && !memcmp(data+0x1c,"JAGR",4) && GET16(data,0x20)==2) {
+        offset=0x2a;
+        base=entry=read32(0x22);
+        length=read32(0x26);
+    } else if (size>=0x2002 && read32(0x404)==0xffffffff &&
+               read32(0x2000)==0x23fc0007 && read32(0x2004)==0x000700f0) {
+        // Padded development cartridge with a blank boot header.
+        entry=0x802000;
     } else if (size >= 0x24 && GET16(data, 0) == 0x601b) {
         offset = 0x24;
         base = entry = read32(0x16);
@@ -132,6 +142,11 @@ bool JaguarLoadFile(char * path)
     }
     memset(jagMemSpace + 0x800000, 0xff, 0x600000);
     memcpy(jagMemSpace + base, data + offset, length);
+    // A 2 MiB board with A21 undecoded also responds at $A00000.
+    // Keep the original image length for the BIOS, CRC and save handling.
+    if (profile && profile->crc32 == crc && profile->compat.mirror_2mb &&
+        base == 0x800000 && length == 0x200000)
+        memcpy(jagMemSpace + 0xa00000, data + offset, length);
     jaguarROMSize = length;
     jaguarRunAddress = entry;
     jaguarMainROMCRC32 = crc;

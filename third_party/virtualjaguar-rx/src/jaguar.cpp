@@ -2350,11 +2350,29 @@ memset(jaguarMainRAM + 0x804, 0xFF, 4);
 //New timer based code stuffola...
 void HalflineCallback(void);
 void RenderCallback(void);
-static double cpuBudget, riscBudget;
+static double cpuBudget, riscBudget, gpuBudget;
+static int bootFrames;
+uint32_t irisGPUWaitPC = 0;
+double irisProcessorScale = 1.0;
+extern "C" {
+    uint32_t irisBootEntry;
+    int irisBootReached;
+}
+
+static unsigned fieldLines() {
+    const unsigned count = TOMGetVP()+1;
+    return count>=480 && count<=650 ? count : (vjs.hardwareTypeNTSC ? 525 : 625);
+}
+
+static double halflineTime() {
+    return (vjs.hardwareTypeNTSC ? 525*31.777777777 : 20000.0) / fieldLines();
+}
 
 void JaguarReset(void)
 {
-    cpuBudget = riscBudget = 0;
+    cpuBudget = riscBudget = gpuBudget = 0;
+    irisBootEntry = vjs.useJaguarBIOS && jaguarCartInserted ? jaguarRunAddress : 0;
+    irisBootReached = bootFrames = 0;
     // Keep cartridge startup deterministic without wiping RAM executables.
     if (jaguarCartInserted)
         memset(jaguarMainRAM, 0, vjs.DRAM_size);
@@ -2394,7 +2412,7 @@ void JaguarReset(void)
 	lowerField = false;								// Reset the lower field flag
 //	SetCallbackTime(ScanlineCallback, 63.5555);
 //	SetCallbackTime(ScanlineCallback, 31.77775);
-	SetCallbackTime(HalflineCallback, (vjs.hardwareTypeNTSC ? 31.777777777 : 32.0));
+	SetCallbackTime(HalflineCallback, halflineTime());
 }
 
 
@@ -2579,17 +2597,33 @@ void JaguarExecuteNew(void)
         // Carry fractions and instruction overruns across events. The 68000
         // executes at least one instruction even when given a zero budget.
         const double ticks = us / (vjs.hardwareTypeNTSC ? RISC_CYCLE_IN_USEC : RISC_CYCLE_PAL_IN_USEC);
-        cpuBudget += ticks * 0.5;
+        const double processorTicks = ticks * (irisBootEntry ? 1.0 : irisProcessorScale);
+        cpuBudget += processorTicks * 0.5;
+        // Flip Out times GPU decompression with a fixed 14-byte 68k delay
+        // loop (ADD.L, CMP.L, BNE). Compensate for the GPU opcode cost
+        // estimate only inside that loop, leaving gameplay and BIOS alone.
+        const bool waiting = irisGPUWaitPC && !irisBootEntry &&
+            uint32_t(m68k_get_reg(NULL, M68K_REG_PC) - irisGPUWaitPC) < 14;
+        gpuBudget += processorTicks * (waiting ? 1.25 : 1.0);
+        const int gpuCycles = int(gpuBudget);
+        gpuBudget -= gpuCycles;
         riscBudget += ticks;
         const int cycles = int(riscBudget);
         riscBudget -= cycles;
+        BlitterAdvance(cycles);
         if (cpuBudget >= 1.0) {
             const int budget = int(cpuBudget);
             const int used = m68k_execute(budget);
             // A voluntary yield discards the unused part of this slice.
             cpuBudget -= used > budget ? used : budget;
         }
-        if (cycles > 0 && vjs.GPUEnabled) GPUExec(cycles);
+        // Start from the same device state as a direct boot after the logo.
+        if (irisBootReached) {
+            vjs.useJaguarBIOS = false;
+            JaguarReset();
+            return;
+        }
+        if (gpuCycles > 0 && vjs.GPUEnabled) GPUExec(gpuCycles);
         if (cycles > 0 && vjs.DSPEnabled) {
             if (vjs.usePipelinedDSP) DSPExecP2(cycles);
             else DSPExec(cycles);
@@ -2597,6 +2631,7 @@ void JaguarExecuteNew(void)
 		HandleNextEvent();
   	}
 	while (!frameDone);
+    if (irisBootEntry && ++bootFrames > (vjs.hardwareTypeNTSC ? 2100 : 1750)) { vjs.useJaguarBIOS = false; JaguarReset(); }
 }
 
 
@@ -2738,11 +2773,12 @@ void HalflineCallback(void)
 
 	// Each # of lines is for a full frame == 1/30s (NTSC), 1/25s (PAL).
 	// So we cut the number of half-lines in a frame in half. :-P
-	uint16_t numHalfLines = ((vjs.hardwareTypeNTSC ? 525 : 625) * 2) / 2;
+	const uint16_t numHalfLines = fieldLines();
+
 
 	if ((vc & 0x7FF) >= numHalfLines)
 	{
-		lowerField = !lowerField;
+		lowerField = (vp & 1) && !lowerField;
 		// If we're rendering the lower field, set the high bit (#11, counting
 		// from 0) of VC
 		vc = (lowerField ? 0x0800 : 0x0000);
@@ -2771,6 +2807,6 @@ void HalflineCallback(void)
 		frameDone = true;
 	}//*/
 
-	SetCallbackTime(HalflineCallback, (vjs.hardwareTypeNTSC ? 31.777777777 : 32.0));
+	SetCallbackTime(HalflineCallback, halflineTime());
 }
 

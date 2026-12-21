@@ -44,6 +44,9 @@ struct JagCompatProfile
     bool op_stop_on_gpu_object = false;
     int  dsp_cycle_mult  = 1;
     bool use_original_blitter = false;
+    bool timed_blits = false;
+    bool mirror_2mb = false;
+    uint32_t gpu_wait_pc = 0;
     int  gpu_cycle_mult  = 2;
     bool force_ntsc      = false;
     bool ignore_halted_dsp_irq = false;
@@ -56,6 +59,7 @@ struct JaguarGameHack
 {
     uint32_t                       crc32 = 0;
     std::string                    name;
+    std::string                    warning;
     std::vector<std::string>       aliases;
     std::vector<JagPatchEntry>     patches;
     JagCompatProfile               compat;

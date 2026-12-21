@@ -93,6 +93,7 @@ static JaguarGameHack parseGame(const QJsonObject& obj)
     if (!crcStr.isEmpty())
         parseHex32(crcStr.toStdString(), game.crc32);
 
+    game.warning = obj.value("warning").toString().toStdString();
     game.name = obj.value("name").toString().toStdString();
 
     QJsonArray aliasArr = obj.value("aliases").toArray();
@@ -118,6 +119,10 @@ static JaguarGameHack parseGame(const QJsonObject& obj)
     if (!compatObj.isEmpty()) {
         game.compat.op_stop_on_gpu_object = compatObj.value("op_stop_on_gpu_object").toBool(false);
         game.compat.dsp_cycle_mult        = compatObj.value("dsp_cycle_mult").toInt(1);
+        game.compat.mirror_2mb = compatObj.value("mirror_2mb").toBool(false);
+        const auto wait = compatObj.value("gpu_wait_pc").toString();
+        if (!wait.isEmpty()) parseHex32(wait.toStdString(), game.compat.gpu_wait_pc);
+        game.compat.timed_blits = compatObj.value("timed_blits").toBool(false);
         game.compat.use_original_blitter  = compatObj.value("use_original_blitter").toBool(false);
         game.compat.gpu_cycle_mult        = compatObj.value("gpu_cycle_mult").toInt(2);
         game.compat.ignore_halted_dsp_irq = compatObj.value("ignore_halted_dsp_irq").toBool(false);

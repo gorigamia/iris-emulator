@@ -8,6 +8,11 @@
 #include <cmath>
 #include "m68000/m68kinterface.h"
 #include <tom.h>
+#include <blitter.h>
+#include <gpu.h>
+#include "dsp.h"
+#include "core/jaguar/JaguarCD.h"
+extern "C" void IrisCDService(uint32_t, uint32_t*);
 #include <cstdio>
 #include <fstream>
 #include <filesystem>
@@ -30,6 +35,132 @@ static bool clocks()
     return true;
 }
 
+static bool discBoot()
+{
+    std::vector<uint8_t> track(2352);
+    std::memcpy(track.data()+66,"ATARI APPROVED DATA HEADER ATRI ",32);
+    track[100]=0x40;
+    // Read sector 00:02:00 into $6000 via the native CD_read entry.
+    const uint8_t code[]={0x20,0x3c,0,0,2,0,0x20,0x7c,0,0,0x60,0,
+        0x22,0x7c,0,0,0x60,4,0x4e,0xb8,0x30,0x3c,0x60,0xfe};
+    track[105]=sizeof(code);
+    std::copy_n(code,sizeof(code),track.begin()+106);
+    track[0]=0x51;
+    // Seven sectors of constant stereo PCM following the boot sector.
+    track.resize(2352*8);
+    for(unsigned i=2352;i<track.size();i+=4){
+        track[i]=0x12;track[i+1]=0x34;track[i+2]=0xfe;track[i+3]=0xdc;
+    }
+    for(size_t i=0;i<track.size();i+=2) std::swap(track[i],track[i+1]);
+    std::ofstream("iris-test.bin",std::ios::binary).write(reinterpret_cast<char*>(track.data()),track.size());
+    std::ofstream("iris-test.cue")<<"FILE \"iris-test.bin\" BINARY\n TRACK 01 AUDIO\n INDEX 01 00:00:00\n";
+    JaguarSystem core;
+    AppSettings::instance().setString("Jaguar/TVStandard","PAL");
+    if(!core.loadROM("iris-test.cue") || core.programCounter()!=0x4000 || jagMemSpace[0x2c03]!=1) return false;
+    core.start();
+    core.step(); core.step();
+    if(core.programCounter()!=0x4016 || jagMemSpace[0x6000]!=0x51) return false;
+    uint32_t r[16]{};
+    auto read=[&]{
+        r[0]=0x201; r[8]=0x10000; r[9]=0x18000;
+        IrisCDService(0x303c,r);
+        core.step();
+    };
+    for(unsigned speed=1;speed<=2;speed++){
+        r[0]=speed+1;
+        IrisCDService(0x3006,r);
+        read();
+        IrisCDService(0x304e,r);
+        int words=(r[8]+4-0x10000)/4;
+        printf("CD %ux PAL pairs=%d\n",speed,words);
+        if(std::abs(words-int(882*speed))>1) return false;
+        IrisCDService(0x3030,r);
+        core.step();
+        auto before=r[8]; IrisCDService(0x304e,r);
+        if(r[8]!=before) return false;
+    }
+    r[0]=2; IrisCDService(0x3006,r);
+    r[0]=0x14; IrisCDService(0x3012,r);
+    jagMemSpace[0x10000]=0;
+    read();
+    printf("SSI %x %x\n",DSPReadLong(0xf1a148),DSPReadLong(0xf1a14c));
+    if(jagMemSpace[0x10000] || DSPReadLong(0xf1a148)!=0x1234 || DSPReadLong(0xf1a14c)!=0xfedc) return false;
+    r[0]=0; IrisCDService(0x3012,r); IrisCDService(0x3006,r);
+    IrisAudio::peak=0;
+    read();
+    int l=0,h=0;
+    JaguarCDMix(l,h);
+    if(l!=0x1234 || h!=-292 || !IrisAudio::peak.load()) return false;
+    IrisCDService(0x3024,r);
+    l=h=0;
+    JaguarCDMix(l,h);
+    if(l || h) return false;
+    IrisCDService(0x302a,r);
+    IrisCDService(0x3060,r);
+    r[0]=2; IrisCDService(0x3006,r);
+    r[1]=0x1234fedc; r[2]=4;
+    jagMemSpace[0x10010]=0x77;
+    read();
+    return jagMemSpace[0x10000]==0x12 && jagMemSpace[0x10010]==0x77;
+}
+
+static bool gpuInstructions()
+{
+    constexpr uint32_t base = GPU_WORK_RAM_BASE;
+    auto execute = [](uint16_t opcode) {
+        GPUWriteWord(GPU_WORK_RAM_BASE, opcode);
+        GPUWriteLong(GPU_CONTROL_RAM_BASE + 0x10, GPU_WORK_RAM_BASE);
+        GPUWriteLong(GPU_CONTROL_RAM_BASE + 0x14, 1);
+        GPUExec(1);
+        GPUWriteLong(GPU_CONTROL_RAM_BASE + 0x14, 0);
+    };
+    GPUReset();
+    gpu_reg_bank_0[15] = base + 0x100;
+    gpu_reg_bank_0[1] = 2;
+    gpu_reg_bank_0[2] = 0x1234abcd;
+    GPUWriteLong(base + 0x104, 0xdeadbeef);
+    execute((61 << 10) | (1 << 5) | 2); // STORE R2,(R15+R1)
+    if (GPUReadLong(base + 0x100) != 0x1234abcd ||
+        GPUReadLong(base + 0x104) != 0xdeadbeef) return false;
+    for (unsigned value : {1u, 320u, 0x800000u, 0x80000000u}) {
+        gpu_reg_bank_0[1] = value;
+        execute((56 << 10) | (1 << 5) | 2); // NORMI R1,R2
+        const int shift = int(gpu_reg_bank_0[2]);
+        if (shift < -23 || shift > 8) return false;
+        auto normalized = shift < 0 ? value << -shift : value >> shift;
+        if (normalized < 0x800000 || normalized > 0xffffff) return false;
+    }
+    GPUReset();
+    return true;
+}
+
+static bool blitterTiming()
+{
+    // Two 64-bit phrases, each with source read, destination read and write.
+    auto copy = [] {
+        BlitterWriteLong(0x00, 0x10000);
+        BlitterWriteLong(0x04, 0x4220);
+        BlitterWriteLong(0x24, 0x20000);
+        BlitterWriteLong(0x28, 0x4220);
+        BlitterWriteLong(0x3c, 0x00010008);
+        BlitterWriteLong(0x38, 0x01800609);
+    };
+    auto idle = [] { return BlitterReadLong(0x38) & 1; };
+    copy();
+    if (!idle()) return false;
+    BlitterSetTiming(true);
+    copy();
+    BlitterAdvance(5);
+    if (idle()) return false;
+    BlitterAdvance(1);
+    if (!idle()) return false;
+    copy();
+    BlitterReset();
+    if (!idle()) return false;
+    BlitterSetTiming(false);
+    return true;
+}
+
 static bool jaguar()
 {
     // A minimal 68000 cartridge. MOVE.L #$12345678,$1000 then count 18-cycle ADDQ.L/BRA loops.
@@ -46,6 +177,7 @@ static bool jaguar()
             settings.setString("Jaguar/TVStandard", pal ? "PAL" : "NTSC");
             JaguarSystem core;
             if (!core.loadROM(path)) return false;
+            if (!gpuInstructions() || !blitterTiming()) return false;
             if (RGB16ToRGB32[0] != 0xff000000u || RGB16ToRGB32[0xf800] != 0xff0000f8u ||
                 RGB16ToRGB32[0x003f] != 0xff00fc00u || RGB16ToRGB32[0x07c0] != 0xfff80000u)
                 return false;
@@ -74,6 +206,25 @@ static bool jaguar()
             core.stop();
         }
     }
+    cart.resize(0x100000,0xff);
+    std::ofstream(path,std::ios::binary).write(reinterpret_cast<char*>(cart.data()),cart.size());
+    std::vector<uint8_t> bios(0x20000);
+    const uint8_t vector[]={0,0x20,0,0,0,0xe0,0,8,0x4e,0xf9,0,0x80,0x20,0};
+    std::copy_n(vector,sizeof(vector),bios.begin());
+    std::ofstream("iris-test.rom",std::ios::binary).write(reinterpret_cast<char*>(bios.data()),bios.size());
+    settings.setBool("Jaguar/UseBIOS",true);
+    settings.setString("Jaguar/BIOSFile","iris-test.rom");
+    settings.setInt("Jaguar/Performance",150);
+    JaguarSystem boot;
+    if(!boot.loadROM(path) || boot.programCounter()!=0xe00008) return false;
+    boot.start();
+    boot.step();
+    if(boot.programCounter()!=0x802000) return false;
+    boot.step();
+    if(m68k_get_reg(nullptr,M68K_REG_D0)<21000 || std::abs(boot.frameSeconds()-0.02)>1e-6) return false;
+    settings.remove("Jaguar/UseBIOS");
+    settings.remove("Jaguar/BIOSFile");
+    settings.remove("Jaguar/Performance");
     return true;
 }
 
@@ -89,6 +240,11 @@ static bool timedJaguar(const char* path, int frames, bool realtime)
     const double start = now();
     clock.reset(start);
     int count = 0, changes = 0, late = 0;
+    std::ofstream audit;
+    if(std::getenv("IRIS_AUDIT")){
+        audit.open("frames.csv");
+        audit<<"frame,pc,w,h,hash,lit,pixels,peak,samples\n";
+    }
     uint32_t last = 0;
     while (count < frames) {
         const int ran = clock.advance(realtime ? now() : start + count * core.frameSeconds() + 1e-7, [&] {
@@ -96,15 +252,46 @@ static bool timedJaguar(const char* path, int frames, bool realtime)
             JaguarInputState pad{};
             pad.a = count >= 180 && count % 120 < 10;
             if(std::getenv("IRIS_TEST_BIOS") && count<650) pad.a=false;
+            if(auto keys=std::getenv("IRIS_TEST_KEYS")){
+                pad={};
+                for(std::string script=keys;!script.empty();){
+                    int at=0,len=0;char button=0;
+                    if(sscanf(script.c_str(),"%c%d:%d",&button,&at,&len)==3 && count>=at && count<at+len){
+                        if(button=='A')pad.a=true;
+                        if(button=='B')pad.b=true;
+                        if(button=='C')pad.c=true;
+                        if(button=='D')pad.down=true;
+                        if(button=='L')pad.left=true;
+                        if(button=='R')pad.right=true;
+                        if(button=='U')pad.up=true;
+                        if(button=='P')pad.pause=true;
+                        if(button=='O')pad.option=true;
+                    }
+                    auto split=script.find(',');
+                    if(split==std::string::npos)break;
+                    script.erase(0,split+1);
+                }
+            }
             core.setJaguarInputState(pad);
             core.step();
-            if(std::getenv("IRIS_TEST_BIOS") && count%10==0)
-                fprintf(stderr,"%d %06X\n",count,core.programCounter());
             const uint32_t* pixels = core.getFrameBuffer();
-            uint32_t hash = 0;
+            if(auto every=std::getenv("IRIS_TEST_SHOTS");every && atoi(every)>0 && count%atoi(every)==0){
+                auto img=SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint32_t*>(pixels),core.getFrameWidth(),core.getFrameHeight(),32,core.frameStride()*4,SDL_PIXELFORMAT_RGBA32);
+                if(img){SDL_SaveBMP(img,(std::to_string(count)+".bmp").c_str());SDL_FreeSurface(img);}
+            }
+            uint32_t hash = 0, lit = 0;
             for (int y=0; y<core.getFrameHeight(); y+=2)
                 for (int x=0; x<core.getFrameWidth(); x+=2)
-                    hash = hash * 31 + pixels[y*core.frameStride()+x];
+                {
+                    auto px=pixels[y*core.frameStride()+x];
+                    hash = hash * 31 + px;
+                    lit += !!(px & 0xf0f0f0);
+                }
+            if(audit.is_open()){
+                int w=core.getFrameWidth(),h=core.getFrameHeight();
+                audit<<count<<","<<core.programCounter()<<","<<w<<","<<h<<","<<hash<<","<<lit<<","<<((w+1)/2)*((h+1)/2)<<","<<IrisAudio::peak.exchange(0)<<","<<IrisAudio::count.load()<<"\n";
+                if(count%120==0) audit.flush();
+            }
             changes += count && hash != last;
             late += count >= frames/2 && hash != last;
             last = hash;
@@ -176,6 +363,7 @@ int main(int argc, char** argv)
         AppSettings::instance().setBool("Jaguar/FastBlitter", std::atoi(fast) != 0);
     if (std::getenv("IRIS_TEST_PIPELINE"))
         AppSettings::instance().setBool("Jaguar/PipelinedDSP", true);
+    if(auto scale=std::getenv("IRIS_TEST_SCALE")) AppSettings::instance().setInt("Jaguar/Performance",atoi(scale));
     if (std::getenv("IRIS_TEST_BIOS"))
         AppSettings::instance().setBool("Jaguar/UseBIOS",true);
     if (mode == "riot") {
@@ -191,7 +379,7 @@ int main(int argc, char** argv)
     if (mode == "clock") return clocks() ? 0 : 1;
     if (SDL_Init(SDL_INIT_AUDIO | SDL_INIT_TIMER) != 0) return 2;
     bool ok = false;
-    if (mode == "jaguar") ok = jaguar();
+    if (mode == "jaguar") ok = jaguar() && discBoot();
     else if (argc >= 3) {
         int frames = argc > 3 ? std::atoi(argv[3]) : 180;
         if (mode == "j64-timed" || mode == "j64-auto") ok = timedJaguar(argv[2], frames, mode == "j64-timed");

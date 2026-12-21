@@ -17,6 +17,11 @@ class JaguarSystem : public IEmulatorCore
 {
 public:
     uint32_t programCounter() const;
+    uint32_t cartridgeCRC() const;
+    std::string cartridgeWarning() const {
+        return m_activePatch && m_activePatch->crc32 == cartridgeCRC()
+            ? m_activePatch->warning : std::string{};
+    }
     JaguarSystem();
     ~JaguarSystem() override;
 

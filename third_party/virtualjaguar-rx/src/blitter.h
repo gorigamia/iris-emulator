@@ -10,6 +10,8 @@
 
 void BlitterInit(void);
 void BlitterReset(void);
+void BlitterSetTiming(bool enabled);
+void BlitterAdvance(uint32_t clocks);
 void BlitterDone(void);
 
 uint8_t BlitterReadByte(uint32_t, uint32_t who = UNKNOWN);

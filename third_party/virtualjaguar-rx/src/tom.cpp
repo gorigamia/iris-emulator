@@ -971,8 +971,15 @@ TOM: Vertical Interrupt written by M68K: 491
 	// Really, this value is somewhere around 507 for an NTSC Jaguar. But this
 	// should work in a majority of cases, at least until we can figure it out
 	// properly.
-	if (endingHalfline > GET16(tomRam8, VP))
-		startingHalfline = 0;
+	if (endingHalfline > GET16(tomRam8, VP)) {
+        startingHalfline = 0;
+        // With VDE disabled the list rolls over at the field boundary.
+        // A list installed by a blanking IRQ belongs to the next field.
+        const uint16_t blank = GET16(tomRam8, VBB);
+        const uint16_t irq = GET16(tomRam8, VI);
+        if (blank && irq >= blank && irq <= GET16(tomRam8, VP))
+            endingHalfline = irq;
+    }
 
 	if ((halfline >= startingHalfline) && (halfline < endingHalfline))
 	{

@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # ── Dependencies ──────────────────────────────────────────────────────────
 find_package(SDL2 CONFIG REQUIRED HINTS "${CMAKE_SOURCE_DIR}/build/deps/SDL2-2.30.9/cmake")
 list(APPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/build/deps/Qt/6.8.3/msvc2022_64")
-find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network OpenGLWidgets)
 
 if(MSVC)
     get_target_property(SDL2_INCLUDES SDL2::SDL2 INTERFACE_INCLUDE_DIRECTORIES)
@@ -95,6 +95,7 @@ add_library(iris_core STATIC
     src/core/lynx/LynxSystem.h
 
     # Jaguar core
+    src/core/jaguar/JaguarCD.cpp
     src/core/jaguar/JaguarSystem.cpp
     src/core/jaguar/JaguarSystem.h
     src/core/jaguar/JaguarHackDB.cpp
@@ -146,19 +147,12 @@ target_link_libraries(iris_core PUBLIC
 )
 
 qt_add_executable(irisemulator WIN32 src/ui/QtApp.cpp)
-set(VJ_CD_DIR "${CMAKE_SOURCE_DIR}/build/deps/vjcd" CACHE PATH "Virtual Jaguar Libretro binaries and license")
-if(WIN32 AND EXISTS "${VJ_CD_DIR}/virtualjaguar_libretro.dll")
-    add_custom_command(TARGET irisemulator POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:irisemulator>/cores"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${VJ_CD_DIR}/virtualjaguar_libretro.dll" "$<TARGET_FILE_DIR:irisemulator>/cores")
-    install(FILES "${VJ_CD_DIR}/virtualjaguar_libretro.dll" "${VJ_CD_DIR}/LICENSE" "${VJ_CD_DIR}/LICENSE.txt" DESTINATION cores)
-endif()
 qt_add_resources(irisemulator photos PREFIX "/pads" BASE src/resources/controllers FILES
     src/resources/controllers/Atari-Jaguar-Controller-wCord.jpg
     src/resources/controllers/Atari-2600-Joystick.jpg
     src/resources/controllers/Atari-Lynx-II-Handheld-Angled.png)
-qt_add_resources(irisemulator brand PREFIX "/" BASE src/resources FILES src/resources/iris_logo_512.png src/resources/Jaguar.list src/resources/2600.list src/resources/Lynx.list)
-target_link_libraries(irisemulator PRIVATE iris_core Qt6::Widgets Qt6::Network)
+qt_add_resources(irisemulator brand PREFIX "/" BASE src/resources FILES src/resources/iris_logo_512.png src/resources/game_catalog.tsv src/resources/Jaguar.list src/resources/2600.list src/resources/Lynx.list)
+target_link_libraries(irisemulator PRIVATE iris_core Qt6::Widgets Qt6::Network Qt6::OpenGLWidgets)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -172,7 +166,7 @@ if(BUILD_TESTING)
     if(WIN32)
         add_custom_command(TARGET irisemulator POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Gui>" "$<TARGET_FILE:Qt6::Widgets>" "$<TARGET_FILE:Qt6::Network>"
+                "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Gui>" "$<TARGET_FILE:Qt6::Widgets>" "$<TARGET_FILE:Qt6::Network>" "$<TARGET_FILE:Qt6::OpenGL>" "$<TARGET_FILE:Qt6::OpenGLWidgets>"
                 "$<TARGET_FILE_DIR:irisemulator>"
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:irisemulator>/platforms"
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

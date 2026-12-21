@@ -214,6 +214,7 @@ void m68k_pulse_reset(void)
 	REG_PC = m68ki_read_imm_32();
 	m68ki_jump(REG_PC);
 #else
+	memset(&regs,0,sizeof(regs));
 	checkForIRQToHandle = 0;
 	regs.spcflags = 0;
 	regs.stopped = 0;
@@ -356,7 +357,18 @@ if (inRoutine)
 #ifdef M68K_HOOK_FUNCTION
 		M68KInstructionHook();
 #endif
-		uint32_t opcode = get_iword(0);
+		extern int irisDiscActive;
+        extern void IrisCDService(uint32_t, uint32_t*);
+        if (irisDiscActive && regs.pc>=0x3000 && regs.pc<=0x306c && !(regs.pc%6))
+            IrisCDService(regs.pc,regs.regs);
+        extern uint32_t irisBootEntry;
+        extern int irisBootReached;
+        if (irisBootEntry && regs.pc == irisBootEntry) {
+            irisBootReached = 1;
+            regs.remainingCycles = 0;
+            break;
+        }
+        uint32_t opcode = get_iword(0);
 //if ((opcode & 0xFFF8) == 0x31C0)
 //{
 //	printf("MOVE.W D%i, EA\n", opcode & 0x07);

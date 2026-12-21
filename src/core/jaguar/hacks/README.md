@@ -55,5 +55,7 @@ hacks/
 | `op_stop_on_gpu_object` | bool | false | OP para em GPU objects (3D) |
 | `dsp_cycle_mult` | int | 1 | Multiplicador de ciclos DSP |
 | `use_original_blitter` | bool | false | Usar blitter original (3D) |
+| `mirror_2mb` | bool | false | Repete cartucho de 2 MiB em $A00000 para o CRC indicado. |
+| `gpu_wait_pc` | hex | 0 | Início da espera de 14 bytes do Flip Out. Ajusta o orçamento da GPU em 25% apenas nesse laço. |
 | `gpu_cycle_mult` | int | 2 | Multiplicador de ciclos GPU |
 | `force_ntsc` | bool | false | Forçar timing NTSC |

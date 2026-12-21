@@ -805,6 +805,7 @@ WriteLog("GPU: %s setting GPU PC to %08X %s\n", whoName[who], gpu_pc, (GPU_RUNNI
 				//WriteLog("asked to perform a single step (single step is %senabled)\n",(data&0x8)?"":"not ");
 			}
 
+			if (!GPU_RUNNING && (data & 1) && who == M68K) m68k_end_timeslice();
 			gpu_control = (gpu_control & 0xF7C0) | (data & (~0xF7C0));
 
 			// if gpu wasn't running but is now running, execute a few cycles
@@ -964,7 +965,7 @@ void GPUUpdateRegisterBanks(void)
 void GPUHandleIRQs(void)
 {
 	// Bail out if we're already in an interrupt!
-	if (gpu_flags & IMASK)
+	if (!GPU_RUNNING || (gpu_flags & IMASK))
 		return;
 
 	// Get the interrupt latch & enable bits
@@ -1903,7 +1904,9 @@ static void gpu_opcode_store_r15_ri(void)
 	if (doGPUDis)
 		WriteLog("%06X: STORE  R%02u, (R15+R%02u) [NCZ:%u%u%u, R%02u=%08X, R15+R%02u=%08X]\n", gpu_pc-2, IMM_2, IMM_1, gpu_flag_n, gpu_flag_c, gpu_flag_z, IMM_2, RN, IMM_1, RM+gpu_reg[15]);
 #endif
-#ifdef GPU_CORRECT_ALIGNMENT_STORE
+	// Match LOAD (R15+Rn) for local RAM. Relocations can address the
+	// lower half of a longword and merge both halves explicitly.
+#ifdef GPU_CORRECT_ALIGNMENT
 	uint32_t address = gpu_reg[15] + RM;
 
 	if (address >= 0xF03000 && address <= 0xF03FFF)
@@ -2348,12 +2351,12 @@ static void gpu_opcode_normi(void)
 
 	if (_RM)
 	{
-		while ((_RM & 0xFFC00000) == 0)
+		while ((_RM & 0xFF800000) == 0)
 		{
 			_RM <<= 1;
 			res--;
 		}
-		while ((_RM & 0xFF800000) != 0)
+		while ((_RM & 0xFF000000) != 0)
 		{
 			_RM >>= 1;
 			res++;

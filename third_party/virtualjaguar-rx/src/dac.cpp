@@ -33,6 +33,8 @@
 
 #include "SDL.h"
 #include "cdrom.h"
+#include "JaguarCD.h"
+#include <algorithm>
 #include "dsp.h"
 #include "event.h"
 #include "jerry.h"
@@ -74,8 +76,10 @@ static bool paused;
 static void DSPSampleCallback()
 {
     if (output && !paused) {
-        samples[used++] = static_cast<int16_t>(ltxd) * volume / 100;
-        samples[used++] = static_cast<int16_t>(rtxd) * volume / 100;
+        int left=static_cast<int16_t>(ltxd), right=static_cast<int16_t>(rtxd);
+        JaguarCDMix(left,right);
+        samples[used++] = std::clamp(left * volume / 100,-32768,32767);
+        samples[used++] = std::clamp(right * volume / 100,-32768,32767);
         if (used == sizeof(samples) / sizeof(samples[0])) {
             IrisAudio::observe(samples, 512);
             if (SDL_GetQueuedAudioSize(output) < DAC_AUDIO_RATE * 4 / 12)
@@ -111,7 +115,9 @@ void DACInit()
 void DACReset()
 {
     used = 0;
-    ltxd = rtxd = lrxd = 0;
+    ltxd = rtxd = lrxd = rrxd = 0;
+    extern bool jaguarCartInserted;
+    smode = jaguarCartInserted ? SMODE_INTERNAL : 0;
     if (output) SDL_ClearQueuedAudio(output);
     RemoveCallback(DSPSampleCallback);
     SetCallbackTime(DSPSampleCallback, 1000000.0 / DAC_AUDIO_RATE);

@@ -453,6 +453,8 @@ void DumpBitmapCore(uint64_t p0, uint64_t p1)
 #endif // _MSC_VER
 void OPProcessList(int halfline, bool render)
 {
+
+
 #ifdef _MSC_VER
 #pragma message("Warning: !!! NEED TO HANDLE MULTIPLE FIELDS PROPERLY !!!")
 #else
@@ -499,7 +501,7 @@ else
 //			return;
 
 		uint64_t p0 = OPLoadPhrase(op_pointer);
-		op_pointer += 8;
+        op_pointer += 8;
 //WriteLog("\t%08X type %i\n", op_pointer, (uint8_t)p0 & 0x07);
 
 #if 1
@@ -880,7 +882,8 @@ void OPProcessFixedBitmap(uint64_t p0, uint64_t p1, bool render)
 {
 // Need to make sure that when writing that it stays within the line buffer...
 // LBUF ($F01800 - $F01D9E) 360 x 32-bit RAM
-	uint8_t depth = (p1 >> 12) & 0x07;		// Color depth of image
+	uint8_t depth = (p1 >> 12) & 0x07;
+    if(depth>=6) return;		// Color depth of image
 	int32_t xpos = ((int16_t)((p1 << 4) & 0xFFFF)) >> 4;// Image xpos in LBUF
 	uint32_t iwidth = (p1 >> 28) & 0x3FF;	// Image width in *phrases*
 	uint32_t data = (p0 >> 40) & 0xFFFFF8;	// Pixel data address
@@ -1041,7 +1044,8 @@ if (depth > 5)
 
 	// If the image is sitting on the line buffer left or right edge, we need to compensate
 	// by decreasing the image phrase width accordingly.
-	iwidth -= phraseClippedWidth;
+	if(phraseClippedWidth>=iwidth) return;
+    iwidth -= phraseClippedWidth;
 
 	// Also, if we're clipping the phrase we need to make sure we're in the correct part of
 	// the pixel data.
@@ -1349,7 +1353,8 @@ void OPProcessScaledBitmap(uint64_t p0, uint64_t p1, uint64_t p2, bool render)
 {
 // Need to make sure that when writing that it stays within the line buffer...
 // LBUF ($F01800 - $F01D9E) 360 x 32-bit RAM
-	uint8_t depth = (p1 >> 12) & 0x07;				// Color depth of image
+	uint8_t depth = (p1 >> 12) & 0x07;
+    if(depth>=6) return;				// Color depth of image
 	int32_t xpos = ((int16_t)((p1 << 4) & 0xFFFF)) >> 4;// Image xpos in LBUF
 	uint32_t iwidth = (p1 >> 28) & 0x3FF;				// Image width in *phrases*
 	uint32_t data = (p0 >> 40) & 0xFFFFF8;			// Pixel data address
@@ -1499,35 +1504,16 @@ if (start_logging)
 // start position (14 * 27.75), we get -6.5... NOT -17!
 
 //Now it seems we're working OK, at least for the first case...
-uint32_t scaledPhrasePixelsUS = phraseWidthToPixels[depth] * hscale;
-
-	if (startPos < 0)			// Case #1: Begin out, end in, L to R
-{
-extern int start_logging;
-if (start_logging)
-	WriteLog("OP: Scaled bitmap (%02X, %u BPP, spp=%u) start pos (%i) < 0...", hscale, op_bitmap_bit_depth[depth], scaledPhrasePixels, startPos);
-//		clippedWidth = 0 - startPos,
-		clippedWidth = (0 - startPos) << 5,
-//		dataClippedWidth = phraseClippedWidth = clippedWidth / scaledPhrasePixels,
-		dataClippedWidth = phraseClippedWidth = (clippedWidth / scaledPhrasePixelsUS) >> 5,
-//		startPos = 0 - (clippedWidth % scaledPhrasePixels);
-		startPos += (dataClippedWidth * scaledPhrasePixelsUS) >> 5;
-if (start_logging)
-	WriteLog(" [new sp=%i, cw=%i, dcw=pcw=%i]\n", startPos, clippedWidth, dataClippedWidth);
-}
-
-	if (endPos < 0)				// Case #2: Begin in, end out, R to L
-		clippedWidth = 0 - endPos,
-		phraseClippedWidth = clippedWidth / scaledPhrasePixels;
-
-	if (endPos > lbufWidth)		// Case #3: Begin in, end out, L to R
-		clippedWidth = endPos - lbufWidth,
-		phraseClippedWidth = clippedWidth / scaledPhrasePixels;
-
-	if (startPos > lbufWidth)	// Case #4: Begin out, end in, R to L
-		clippedWidth = startPos - lbufWidth,
-		dataClippedWidth = phraseClippedWidth = clippedWidth / scaledPhrasePixels,
-		startPos = lbufWidth + (clippedWidth % scaledPhrasePixels);
+    // Keep the 5 fractional scale bits until after division. Rounding the
+    // denominator down first makes narrow sprites divide by zero at the edge.
+    const uint32_t span = phraseWidthToPixels[depth] * hscale;
+    const unsigned leading = startPos < 0 ? -startPos : startPos > lbufWidth ? startPos-lbufWidth : 0;
+    const unsigned trailing = endPos < 0 ? -endPos : endPos > lbufWidth ? endPos-lbufWidth : 0;
+    clippedWidth = leading + trailing;
+    dataClippedWidth = (leading << 5) / span;
+    phraseClippedWidth = dataClippedWidth + (trailing << 5) / span;
+    const int skip = (dataClippedWidth * span) >> 5;
+    startPos += flagREFLECT ? -skip : skip;
 
 extern int op_start_log;
 if (op_start_log && clippedWidth != 0)
@@ -1546,7 +1532,8 @@ if (op_start_log && startPos == 13)
 }
 	// If the image is sitting on the line buffer left or right edge, we need to compensate
 	// by decreasing the image phrase width accordingly.
-	iwidth -= phraseClippedWidth;
+	if(phraseClippedWidth>=iwidth) return;
+    iwidth -= phraseClippedWidth;
 
 	// Also, if we're clipping the phrase we need to make sure we're in the correct part of
 	// the pixel data.

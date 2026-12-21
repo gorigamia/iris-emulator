@@ -1,7 +1,8 @@
 #include "QtPreferences.h"
+#include "core/audio/AudioOutput.h"
 #include "CoverView.h"
 #include "FrameClock.h"
-#include "core/jaguar/JaguarCD.h"
+#include <QOpenGLWidget>
 #include "core/EmulatorCore.h"
 #include "core/lynx/LynxSystem.h"
 #include "core/jaguar/JaguarSystem.h"
@@ -9,13 +10,13 @@
 #include <memory>
 
 namespace {
-const QStringList extensions = {"*.jag","*.j64","*.abs","*.cof","*.lnx","*.lyx","*.a26","*.bin","*.rom","*.cue","*.cdi","*.chd"};
+const QStringList extensions = {"*.jag","*.j64","*.abs","*.cof","*.lnx","*.lyx","*.a26","*.bin","*.rom","*.cue"};
 const QStringList consoles = {"Jaguar","Lynx","Atari 2600","Jaguar CD"};
 enum System { Jaguar, Lynx, VCS, CD };
 
 System detect(const QFileInfo &file, bool inspect=false) {
     auto ext=file.suffix().toLower();
-    if(ext=="cue" || ext=="cdi" || ext=="chd") return CD;
+    if(ext=="cue") return CD;
     if(ext=="lnx" || ext=="lyx") return Lynx;
     if(ext=="bin" || ext=="rom"){
         if(inspect){
@@ -29,15 +30,43 @@ System detect(const QFileInfo &file, bool inspect=false) {
 }
 
 class Display : public QWidget {
+    class Surface final : public QOpenGLWidget {
+        Display &display;
+    public:
+        explicit Surface(Display &owner) : QOpenGLWidget(&owner), display(owner) {
+            setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+        void paintGL() override { display.draw(this); }
+    };
+    Surface *surface=nullptr;
 public:
     QImage frame;
     QString rate;
     int aspect=0;
     bool smooth=false, lines=false, stats=false, paused=false;
     System console=Jaguar;
-    Display(){ setFocusPolicy(Qt::StrongFocus); setAttribute(Qt::WA_OpaquePaintEvent); }
+    explicit Display(bool useGL){
+        setFocusPolicy(Qt::StrongFocus);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        if(useGL){
+            QOpenGLContext probe;
+            if(probe.create()){
+                auto layout=new QVBoxLayout(this);
+                layout->setContentsMargins(0,0,0,0);
+                surface=new Surface(*this);
+                layout->addWidget(surface);
+            }
+        }
+    }
+    void present(){
+        if(surface) surface->update();
+        else update();
+    }
     void paintEvent(QPaintEvent*) override {
-        QPainter p(this);
+        if(!surface) draw(this);
+    }
+    void draw(QPaintDevice *device){
+        QPainter p(device);
         p.fillRect(rect(),Qt::black);
         if(frame.isNull()) return;
         auto size=frame.size();
@@ -58,9 +87,9 @@ public:
             }
         }
         if(paused || (stats && !rate.isEmpty())){
-            p.fillRect(14,14,125,34,QColor(13,17,30,210));
+            p.fillRect(width()-139,14,125,34,QColor(13,17,30,210));
             p.setPen(Qt::white);
-            p.drawText(QRect(14,14,125,34),Qt::AlignCenter,paused?"Pausado":rate);
+            p.drawText(QRect(width()-139,14,125,34),Qt::AlignCenter,paused?"Pausado":rate);
         }
     }
 };
@@ -70,7 +99,8 @@ class Iris : public QMainWindow {
     SDLInput input;
     std::unique_ptr<IEmulatorCore> core;
     QStackedWidget *pages=new QStackedWidget;
-    Display *screen=new Display;
+    Display *screen=new Display(cfg.value("renderer",0).toInt()==0 &&
+                                 !qEnvironmentVariableIsSet("IRIS_SOFTWARE_VIDEO"));
     QTreeWidget *games=new QTreeWidget;
     QListWidget *nav=new QListWidget;
     QLineEdit *search=new QLineEdit;
@@ -114,13 +144,12 @@ class Iris : public QMainWindow {
         soundStatus->setText(audio+"    ");
         if(!debugger->isVisible()) return;
         QString registers;
-        if(screen->console==Jaguar) registers=QString("PC 68000   $%1").arg(static_cast<JaguarSystem*>(core.get())->programCounter(),8,16,QChar('0'));
+        if(screen->console==Jaguar || screen->console==CD) registers=QString("PC 68000   $%1").arg(static_cast<JaguarSystem*>(core.get())->programCounter(),8,16,QChar('0'));
         if(screen->console==VCS) registers=QString("PC 6507    $%1").arg(static_cast<EmulatorCore*>(core.get())->programCounter(),4,16,QChar('0'));
         if(screen->console==Lynx){
             auto r=static_cast<LynxSystem*>(core.get())->getDebugInfo();
             registers=QString("PC 65C02   $%1\nA %2   X %3   Y %4\nCiclos     %5").arg(r.pc,4,16,QChar('0')).arg(r.a,2,16,QChar('0')).arg(r.x,2,16,QChar('0')).arg(r.y,2,16,QChar('0')).arg(r.totalCycles);
         }
-        if(screen->console==CD) registers="Virtual Jaguar • Libretro";
         values->setText(QString("%1\n%2 × %3    %4\nQuadros    %5\n\n%6\n\n%7\nDriver     %8\nPico PCM   %9 / 32768\nAmostras   %10\n%11")
             .arg(consoles[screen->console]).arg(core->getFrameWidth()).arg(core->getFrameHeight()).arg(screen->rate).arg(frames)
             .arg(registers).arg(audio).arg(QString::fromUtf8(SDL_GetCurrentAudioDriver())).arg(lastPeak).arg(IrisAudio::count.load()).arg(QString::fromStdString(IrisAudio::error)));
@@ -231,7 +260,7 @@ class Iris : public QMainWindow {
             }
         }
         updateDebug();
-        screen->update();
+        screen->present();
     }
     void apply(){
         screen->aspect=cfg.value("aspect",0).toInt();
@@ -246,7 +275,7 @@ class Iris : public QMainWindow {
         if(!core || screen->paused) return;
         const int n=clock.advance(now(),[this]{
             switch(screen->console){
-            case CD: static_cast<JaguarCD*>(core.get())->pad=input.pollJaguar(); break;
+            case CD:
             case Jaguar: static_cast<JaguarSystem*>(core.get())->setJaguarInputState(input.pollJaguar()); break;
             case Lynx: static_cast<LynxSystem*>(core.get())->setLynxInputState(input.pollLynx()); break;
             case VCS: core->setJoystickState(input.poll()); break;
@@ -270,14 +299,17 @@ class Iris : public QMainWindow {
             updateDebug();
             measured+=delta;
             ticks=0;
-            statusBar()->showMessage(consoles[screen->console]+"    •    "+screen->rate+"    •    "+QFileInfo(path).fileName());
+            auto message=consoles[screen->console]+"    •    "+screen->rate+"    •    "+QFileInfo(path).fileName();
+            if(screen->console==Jaguar && static_cast<JaguarSystem*>(core.get())->cartridgeCRC()==0x6f8b2547)
+                message+="    •    C inicia   /   B confirma a pista   /   A volta";
+            statusBar()->showMessage(message);
         }
         auto pixels=core->getFrameBuffer();
         int w=core->getFrameWidth(), h=core->getFrameHeight();
         if(pixels && w>0 && h>0 && w<=core->frameStride()){
-            auto format=(screen->console==VCS || screen->console==CD)?QImage::Format_RGB32:QImage::Format_RGBX8888;
+            auto format=(screen->console==VCS)?QImage::Format_RGB32:QImage::Format_RGBX8888;
             screen->frame=QImage(reinterpret_cast<const uchar*>(pixels),w,h,core->frameStride()*4,format).copy();
-            screen->update();
+            screen->present();
         }
     }
     void setFull(bool on){
@@ -364,7 +396,7 @@ class Iris : public QMainWindow {
             auto p=item->data(1,Qt::UserRole).toString();
             bool show=selected<=0 || (selected==1 && favorites.contains(p)) ||
                 (selected==2 && recent.contains(p));
-            show=show && (system<0 || item->text(2)==consoles[system]) && item->text(1).contains(term,Qt::CaseInsensitive);
+            show=show && (system<0 || item->text(2)==consoles[system]) && (item->text(1).contains(term,Qt::CaseInsensitive) || QFileInfo(p).fileName().contains(term,Qt::CaseInsensitive));
             item->setHidden(!show);
             if(show) ++visible;
         }
@@ -399,7 +431,7 @@ class Iris : public QMainWindow {
         }
         auto append=[&](const QFileInfo &f){
             auto p=f.absoluteFilePath();
-            if(tracks.contains(p.toCaseFolded()) || seen.contains(p) || !f.isFile() || (f.size()<=512 && detect(f)!=CD)) return;
+            if(tracks.contains(p.toCaseFolded()) || seen.contains(p) || !f.isFile() || (f.size()<=512 && detect(f)!=CD && detect(f)!=Jaguar)) return;
             seen.insert(p);
             auto system=detect(f);
             auto item=new QTreeWidgetItem(games,{favorites.contains(p)?"★":"☆",f.completeBaseName(),
@@ -420,6 +452,7 @@ class Iris : public QMainWindow {
         games->setSortingEnabled(nav->currentRow()!=2);
         filter();
         games->setUpdatesEnabled(true);
+        covers->identify(games,[this]{filter();});
     }
     void library(){
         auto page=new QWidget;
@@ -648,7 +681,7 @@ public:
     }
     bool play(QString file){
         QFileInfo f(file);
-        if(!f.isFile() || (f.size()<=512 && detect(f)!=CD) || !extensions.contains("*."+f.suffix().toLower())){
+        if(!f.isFile() || (f.size()<=512 && detect(f)!=CD && detect(f)!=Jaguar) || !extensions.contains("*."+f.suffix().toLower())){
             if(!testing) QMessageBox::warning(this,"Abrir jogo","Arquivo ausente ou formato de ROM incompatível.");
             return false;
         }
@@ -659,29 +692,46 @@ public:
         frames=0;lastPeak=maxPeak=0;retryAt=0;
         auto &opts=AppSettings::instance();
         opts.setString("Lynx/BiosPath",cfg.value("bios").toString().toStdString());
+        const int boot=cfg.value("jagBoot",0).toInt();
+        opts.setBool("Jaguar/UseBIOS",boot!=3 && screen->console==Jaguar);
+        opts.setBool("Jaguar/KSeries",boot==1);
+        opts.setString("Jaguar/BIOSFile",boot==2?cfg.value("jagBios").toString().toStdString():"");
+        constexpr int rates[]={100,125,150,200};
+        opts.setInt("Jaguar/Performance",rates[qBound(0,cfg.value("jagSpeed").toInt(),3)]);
         opts.setString("Jaguar/TVStandard",cfg.value("region").toInt()?"PAL":"NTSC");
         opts.setString("Jaguar/EEPROMPath",(dataDir+"/eeproms").toStdString());
         int mode=cfg.value("blitter").toInt();
         if(mode) opts.setBool("Jaguar/FastBlitter",mode==2);
         else opts.remove("Jaguar/FastBlitter");
         switch(screen->console){
-        case CD: core=std::make_unique<JaguarCD>(dataDir+"/JaguarCD"); break;
+        case CD:
         case Jaguar: core=std::make_unique<JaguarSystem>(); break;
         case Lynx: core=std::make_unique<LynxSystem>(); break;
         case VCS: core=std::make_unique<EmulatorCore>(); break;
         }
         bool loaded=false;
-        try {loaded=core->loadROM(screen->console==CD?path.toStdString():path.toLocal8Bit().toStdString());}
+        try {loaded=core->loadROM(path.toLocal8Bit().toStdString());}
         catch(const std::exception &){loaded=false;}
         if(!loaded){
-            auto reason=screen->console==CD?static_cast<JaguarCD*>(core.get())->error:QString("Verifique a ROM e a BIOS correspondente.");
+            auto reason=screen->console==CD?QString("Use um CUE com faixas BIN de 2352 bytes na mesma pasta e cabeçalho de inicialização Jaguar CD."):QString("Verifique a ROM e a BIOS correspondente.");
             home();
             if(!testing) QMessageBox::warning(this,"Erro ao carregar",reason+"\n"+path);
             return false;
         }
+        if(!testing && screen->console==Jaguar){
+            const auto warning=static_cast<JaguarSystem*>(core.get())->cartridgeWarning();
+            if(!warning.empty()){
+                QMessageBox box(QMessageBox::Warning,"Verifique o cartucho",
+                    QString::fromStdString(warning),QMessageBox::NoButton,this);
+                auto proceed=box.addButton("Abrir mesmo assim",QMessageBox::AcceptRole);
+                box.setDefaultButton(box.addButton("Voltar à biblioteca",QMessageBox::RejectRole));
+                box.exec();
+                if(box.clickedButton()!=proceed){home(); return false;}
+            }
+        }
         if(screen->console==VCS && cfg.value("tv").toInt())
             static_cast<EmulatorCore*>(core.get())->setTVStandard(cfg.value("tv").toInt()==2?TVStandard::PAL:TVStandard::NTSC);
-        if(screen->console!=Jaguar || !cfg.value("device").toString().isEmpty())
+        if((screen->console!=Jaguar && screen->console!=CD) || !cfg.value("device").toString().isEmpty())
             core->initAudio(cfg.value("device").toString().toStdString());
         core->start();
         cfg.setValue("lastDir",f.absolutePath());
@@ -712,7 +762,7 @@ public:
         }
         QTimer::singleShot(screen->console==Lynx?20500:3700,this,[this,files]{
             input.setQtKeyState(Qt::Key_Up,true);
-            bool pressed=screen->console==Jaguar ? input.pollJaguar().up :
+            bool pressed=(screen->console==Jaguar || screen->console==CD) ? input.pollJaguar().up :
                 screen->console==Lynx ? input.pollLynx().up : input.poll().up;
             input.clearAllKeyStates();
             if(!pressed){qApp->exit(10);return;}
@@ -723,7 +773,7 @@ public:
             }
             pause->trigger();
             if(!screen->paused || screen->frame.isNull() || timer.isActive()){qApp->exit(4);return;}
-            if(screen->console==Jaguar){
+            if(screen->console==Jaguar || screen->console==CD){
                 debugger->show();updateDebug();grab().save(dataDir+"/debug.png");
                 auto before=frames;
                 auto buttons=debugger->findChildren<QPushButton*>();
@@ -790,6 +840,10 @@ public:
 }
 
 int main(int argc,char **argv){
+    // FrameClock already paces the console. Avoid a second wait for vblank.
+    auto format=QSurfaceFormat::defaultFormat();
+    format.setSwapInterval(0);
+    QSurfaceFormat::setDefaultFormat(format);
     QApplication app(argc,argv);
     app.setApplicationName("Iris Emulator");
     app.setStyle("Fusion");
